@@ -114,7 +114,7 @@ class TowerScene extends Phaser.Scene {
     this.scale.on('resize', () => this.draw());
     this.draw();
   }
-  zoomBy(amount: number) { this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom + amount, 0.8, 2.1)); }
+  zoomBy(amount: number) { this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom + amount, 0.8, 2.4)); }
   resetZoom() { this.cameras.main.setZoom(1); this.cameras.main.centerOn(W / 2, H / 2); }
   selectPlane(id: string) {
     selectedId = id; planes.forEach(p => p.selected = p.id === id);
@@ -288,6 +288,9 @@ class TowerScene extends Phaser.Scene {
       p.status = 'TAKEOFF ROLL'; p.speed = 3.0;
       p.route = [{ x: runway.x + runway.w - 20, y: runway.y + runway.h / 2 }];
       message(p.callsign + ' lined up and cleared for takeoff.');
+    } else if (p.status === 'TAXIING TO HOLD') {
+      p.status = 'HOLDING SHORT'; p.speed = 0;
+      message(p.callsign + ' reached the holding point. Select and route to runway when ready.');
     } else {
       runwayOwner = null; score += 100; safe++; streak++; message(p.callsign + ' departed safely. Airspace clear.');
       planes.splice(planes.indexOf(p), 1); if (selectedId === p.id) selectedId = null;
