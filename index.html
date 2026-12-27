@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#081521" />
     <meta name="description" content="ATC Tower — guide aircraft safely through a busy airport." />
     <title>ATC Tower — Airport Control</title>
@@ -17,16 +17,16 @@
         <section class="game-panel">
           <div class="panel-heading"><div><span class="eyebrow">CONTROL ZONE · SXR</span><h1>Srinagar International</h1></div><div class="weather"><span>☀</span><span>VMC <small>Clear · Wind 04 kt</small></span></div></div>
           <div id="game-container" aria-label="Interactive airport control map"></div>
-          <div class="map-legend"><span><i class="legend-dot arrival"></i> ARRIVAL</span><span><i class="legend-dot departure"></i> DEPARTURE</span><span><i class="legend-dot selected"></i> SELECTED</span><span class="hint">Tap an aircraft, then tap a destination to assign its route.</span></div>
+          <div class="map-legend"><span><i class="legend-dot arrival"></i> ARRIVAL</span><span><i class="legend-dot departure"></i> DEPARTURE</span><span><i class="legend-dot selected"></i> SELECTED</span><span class="hint">Select an aircraft, then drag a route ending on the runway.</span></div>
         </section>
         <aside class="side-panel">
-          <section class="card status-card"><div class="card-title">TOWER STATUS <span class="status-pill">OPERATIONAL</span></div><div class="score-grid"><div><small>SCORE</small><strong id="score">0000</strong></div><div><small>BEST STREAK</small><strong id="streak">0</strong></div><div><small>SAFE MOVES</small><strong id="safe">0</strong></div></div></section>
-          <section class="card"><div class="card-title">TRAFFIC SEQUENCE <span id="traffic-count">03 ACTIVE</span></div><div id="traffic-list" class="traffic-list"></div></section>
+          <section class="card status-card"><div class="card-title">TOWER STATUS <span class="status-pill" id="tower-status">OPERATIONAL</span></div><div class="score-grid"><div><small>SCORE</small><strong id="score">0000</strong></div><div><small>STREAK</small><strong id="streak">0</strong></div><div><small>SAFE MOVES</small><strong id="safe">0</strong></div></div></section>
+          <section class="card"><div class="card-title">TRAFFIC SEQUENCE <span id="traffic-count">04 ACTIVE</span></div><div id="traffic-list" class="traffic-list"></div></section>
           <section class="card selected-card"><div class="card-title">AIRCRAFT DETAILS</div><div id="selection"><div class="empty-selection">Select an aircraft on the map to issue instructions.</div></div></section>
-          <section class="card instructions"><div class="card-title">CONTROLLER'S NOTES</div><p id="message">Welcome to Srinagar Tower. Select an aircraft to begin managing traffic.</p><div class="button-row"><button id="spawn-btn" class="secondary-btn">＋ INJECT TRAFFIC</button><button id="pause-btn" class="secondary-btn">Ⅱ PAUSE</button></div></section>
+          <section class="card instructions"><div class="card-title">CONTROLLER'S NOTES</div><p id="message">Welcome to Srinagar Tower. Select an aircraft, then draw a route ending on the runway.</p><div class="button-row"><button id="spawn-btn" class="secondary-btn">＋ INJECT TRAFFIC</button><button id="pause-btn" class="secondary-btn">Ⅱ PAUSE</button><button id="restart-btn" class="secondary-btn">↻ RESET</button></div></section>
         </aside>
       </main>
-      <footer><span>ATC TOWER <b>v0.1.0</b></span><span>TRAINING SIMULATION · NOT FOR REAL-WORLD FLIGHT OPERATIONS</span></footer>
+      <footer><span>ATC TOWER <b>v0.2.0</b></span><span>TRAINING SIMULATION · NOT FOR REAL-WORLD FLIGHT OPERATIONS</span></footer>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
