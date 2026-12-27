@@ -166,7 +166,9 @@ class TowerScene extends Phaser.Scene {
       this.drawing = null; this.pressedPlane = null; return;
     }
     const x = pointer.worldX, y = pointer.worldY;
-    const hit = [...planes].reverse().find(p => Math.hypot(p.x - x, p.y - y) < 27);
+    // Larger touch target that stays finger-sized at every zoom level.
+    const hitRadius = pointer.wasTouch ? 42 / this.cameras.main.zoom : 30;
+    const hit = [...planes].reverse().find(p => Math.hypot(p.x - x, p.y - y) < hitRadius);
     this.drawing = null;
     this.pressedPlane = null;
     this.pointerStart = { x, y };
@@ -205,14 +207,15 @@ class TowerScene extends Phaser.Scene {
     const x = Phaser.Math.Clamp(pointer.worldX, 20, W - 20);
     const y = Phaser.Math.Clamp(pointer.worldY, 20, H - 20);
     if (this.pressedPlane && this.pointerStart &&
-        Math.hypot(x - this.pointerStart.x, y - this.pointerStart.y) > 10) {
+        Math.hypot(x - this.pointerStart.x, y - this.pointerStart.y) > 6) {
       const p = this.pressedPlane;
       this.drawing = [{ x: p.x, y: p.y }];
       this.pressedPlane = null;
     }
     if (!this.drawing) return;
     const last = this.drawing[this.drawing.length - 1];
-    if (Math.hypot(x - last.x, y - last.y) > 7) this.drawing.push({ x, y });
+    // Sample more closely so short finger movements produce a continuous path.
+    if (Math.hypot(x - last.x, y - last.y) > 3.5) this.drawing.push({ x, y });
     this.draw();
   }
   pointerUp(pointer: Phaser.Input.Pointer) {
@@ -233,27 +236,29 @@ class TowerScene extends Phaser.Scene {
     const end = { x: Phaser.Math.Clamp(pointer.worldX, 20, W - 20), y: Phaser.Math.Clamp(pointer.worldY, 20, H - 20) };
     if (Math.hypot(end.x - route[route.length - 1].x, end.y - route[route.length - 1].y) > 5) route.push(end);
     if (route.length < 2) { this.draw(); return; }
-    const isReroute = p.route.length > 0;
-    if (!isReroute && !this.isRunway(end)) {
-      message(p.kind === 'ARRIVAL'
-        ? 'Arrival route must finish on the runway. Drag the aircraft to the runway.'
-        : 'Departure route must finish on the runway. Draw a taxi route ending on the runway.');
-      this.draw(); return;
+    const reachesRunway = this.isRunway(end);
+    if (!reachesRunway && !p.route.length && p.kind === 'ARRIVAL' && p.status === 'INBOUND') {
+      message('Route saved as a vector. Guide the arrival to final approach, then draw a new path to the runway.');
     }
     if (this.isRunway(end) && runwayOwner && runwayOwner !== p.id) {
       message('Runway occupied by ' + runwayOwner + '. Hold position and wait for clearance.');
       this.draw(); return;
     }
-    const remainingRoute = isReroute && !this.isRunway(end) ? p.route.slice() : [];
-    p.route = [...route.slice(1), ...remainingRoute];
-    if (this.isRunway(end)) {
+    // A fresh hand-drawn path is a complete replacement, never an extension of the old route.
+    if (runwayOwner === p.id && !reachesRunway) runwayOwner = null;
+    p.route = route.slice(1);
+    if (reachesRunway) {
       runwayOwner = p.id;
       p.status = p.kind === 'ARRIVAL' ? 'CLEARED TO LAND' : 'TAXI TO RUNWAY';
+      p.speed = p.kind === 'ARRIVAL' ? 1.2 : .9;
+    } else if (p.kind === 'ARRIVAL') {
+      p.status = 'HOLDING · INBOUND';
+      p.speed = .72;
+    } else {
+      p.status = 'VECTORED · HOLD';
+      p.speed = .48;
     }
-    p.speed = p.kind === 'ARRIVAL' ? 1.2 : .9;
-    message(isReroute
-      ? p.callsign + ' new heading and route acknowledged. Previous clearance retained beyond the new vector.'
-      : p.callsign + ' route received. Monitor separation and runway occupancy.');
+    message(p.callsign + ' new path accepted. Previous route discarded; following the new vector only.');
     updateHud(true); this.draw();
   }
   isRunway(p: Point) { return p.x >= runway.x && p.x <= runway.x + runway.w && p.y >= runway.y - 9 && p.y <= runway.y + runway.h + 9; }
@@ -324,9 +329,9 @@ class TowerScene extends Phaser.Scene {
       p.status = 'TAKEOFF ROLL'; p.speed = 3.0;
       p.route = [{ x: runway.x + runway.w - 20, y: runway.y + runway.h / 2 }];
       message(p.callsign + ' lined up and cleared for takeoff.');
-    } else if (p.status === 'TAXIING TO HOLD') {
+    } else if (p.status === 'TAXIING TO HOLD' || p.status === 'VECTORED · HOLD') {
       p.status = 'HOLDING SHORT'; p.speed = 0;
-      message(p.callsign + ' reached the holding point. Select and route to runway when ready.');
+      message(p.callsign + ' reached its vector endpoint and is holding. Draw a new path when ready.');
     } else {
       runwayOwner = null; score += 100; safe++; streak++; message(p.callsign + ' departed safely. Airspace clear.');
       planes.splice(planes.indexOf(p), 1); if (selectedId === p.id) selectedId = null;
