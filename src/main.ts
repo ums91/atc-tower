@@ -268,7 +268,7 @@ class TowerScene extends Phaser.Scene {
     if (route.length < 2) { this.draw(); return; }
     const reachesRunway = this.isRunway(end);
     if (p.kind === 'DEPARTURE' && this.isRunway(end) && arrivalOnFinal(p.id)) {
-      p.route = [{ x: 320, y: 360 }, { x: 345, y: 360 }];
+      setPlaneRoute(p, [{ x: 320, y: 360 }, { x: 345, y: 360 }]);
       p.status = 'TAXIING TO HOLD'; p.speed = .48;
       message(p.callsign + ' instructed to hold short. Arrival on final — runway entry blocked.');
       updateHud(true); this.draw(); return;
@@ -304,7 +304,7 @@ class TowerScene extends Phaser.Scene {
       if (this.drawingPlaneId === p.id) continue;
       // Automatic final capture: an arrival aligned with the runway, on the correct
       // heading and within 250 map units gets landing lights and a straight-in approach.
-      if (p.kind === 'ARRIVAL' && !p.landed && p.status !== 'CLEARED TO LAND') {
+      if (p.kind === 'ARRIVAL' && !p.landed) {
         const centreY = runway.y + runway.h / 2;
         const fromWest = p.x < runway.x + runway.w / 2;
         const thresholdX = fromWest ? runway.x + 45 : runway.x + runway.w - 45;
@@ -313,7 +313,7 @@ class TowerScene extends Phaser.Scene {
         const alongTrack = fromWest ? thresholdX - p.x : p.x - thresholdX;
         const aligned = Math.abs(p.y - centreY) <= 22 && headingError <= 14 && alongTrack >= 0 && alongTrack <= 250;
         if (aligned) p.landingLights = true;
-        if (aligned && !runwayOwner && !arrivalOnFinal(p.id)) {
+        if (aligned && p.status !== 'CLEARED TO LAND' && !runwayOwner && !arrivalOnFinal(p.id)) {
           runwayOwner = p.id;
           p.status = 'CLEARED TO LAND';
           p.speed = Math.min(p.speed, .58);
