@@ -149,13 +149,11 @@ class TowerScene extends Phaser.Scene {
       message('Runway occupied by ' + runwayOwner + '. Hold position and wait for clearance.');
       this.draw(); return;
     }
-    const remainingRoute = isReroute ? p.route.slice() : [];
+    const remainingRoute = isReroute && !this.isRunway(end) ? p.route.slice() : [];
     p.route = [...route.slice(1), ...remainingRoute];
     if (this.isRunway(end)) {
       runwayOwner = p.id;
       p.status = p.kind === 'ARRIVAL' ? 'CLEARED TO LAND' : 'TAXI TO RUNWAY';
-    } else {
-      p.status = 'VECTORING';
     }
     p.speed = p.kind === 'ARRIVAL' ? 1.2 : .9;
     message(isReroute
