@@ -125,8 +125,9 @@ class TowerScene extends Phaser.Scene {
     updateHud(true); this.draw();
   }
   isRunway(p: Point) { return p.x >= runway.x && p.x <= runway.x + runway.w && p.y >= runway.y - 9 && p.y <= runway.y + runway.h + 9; }
-  update(_time: number, delta: number) {
+  update(time: number, delta: number) {
     if (paused || gameOver) return;
+    if (time - this.lastSpawn > 19000 && planes.length < 7) { addPlane(Math.random() < .72 ? 'ARRIVAL' : 'DEPARTURE'); this.lastSpawn = time; }
     const dt = Math.min(delta / 16.67, 2);
     for (const p of [...planes]) {
       if (!p.route.length) continue;
@@ -191,7 +192,7 @@ class TowerScene extends Phaser.Scene {
         for (const pt of p.route) { g.lineBetween(from.x, from.y, pt.x, pt.y); from = pt; }
       }
       if (p.selected) { g.lineStyle(2, 0xffe28a, .95); g.strokeCircle(p.x, p.y, 24); g.lineStyle(1, 0xffe28a, .5); g.strokeCircle(p.x, p.y, 32); }
-      const a = (p.heading - 90) * Math.PI / 180;
+      const a = p.heading * Math.PI / 180;
       g.fillStyle(p.color, 1);
       g.fillTriangle(p.x + Math.cos(a) * 16, p.y + Math.sin(a) * 16,
         p.x + Math.cos(a + 2.45) * 12, p.y + Math.sin(a + 2.45) * 12,
