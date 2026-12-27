@@ -84,6 +84,7 @@ function addPlane(kind: Kind) {
     p.heading = Math.atan2(p.route[0].y - p.y, p.route[0].x - p.x) * 180 / Math.PI;
   } else {
     p.status = 'TAXIING TO HOLD';
+    p.speed = 0.48;
     p.route = [{ x: 260, y: 360 }, { x: 345, y: 360 }];
     p.heading = 0;
   }
@@ -247,10 +248,11 @@ class TowerScene extends Phaser.Scene {
       const target = p.route[0], dx = target.x - p.x, dy = target.y - p.y, d = Math.hypot(dx, dy);
       const targetHeading = Math.atan2(dy, dx);
       const currentHeading = p.heading * Math.PI / 180;
-      // Rotate progressively toward the waypoint instead of snapping instantly.
-      const turnedHeading = Phaser.Math.Angle.RotateTo(currentHeading, targetHeading, 0.035 * dt);
+      // Animate the nose turning, but steer the position directly toward the waypoint.
+      // This prevents slow turns from causing an aircraft to orbit or miss its route.
+      const turnedHeading = Phaser.Math.Angle.RotateTo(currentHeading, targetHeading, 0.075 * dt);
       p.heading = (turnedHeading * 180 / Math.PI + 360) % 360;
-      const step = p.speed * p.speedMultiplier * dt;
+      const step = Math.max(0.18, p.speed) * p.speedMultiplier * dt;
       // Simplified 3-degree-style descent profile for cleared arrivals.
       if (p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND') {
         const thresholdDistance = Math.hypot(p.x - (runway.x + 45), p.y - (runway.y + runway.h / 2));
@@ -261,9 +263,9 @@ class TowerScene extends Phaser.Scene {
         p.x = target.x; p.y = target.y; p.route.shift();
         if (!p.route.length) this.completeLeg(p);
       } else {
-        // Move along the aircraft's current nose direction to create a natural curved intercept.
-        p.x += Math.cos(turnedHeading) * step;
-        p.y += Math.sin(turnedHeading) * step;
+        // Guaranteed waypoint convergence; heading animation remains independent and smooth.
+        p.x += (dx / d) * step;
+        p.y += (dy / d) * step;
       }
     }
     // Proximity warning: collision ends the session; close separation breaks the streak.
