@@ -28,6 +28,12 @@ function showIncident(a: Plane, b: Plane) {
 
 function message(text: string) { el('message').textContent = text; }
 function selectedPlane() { return planes.find(p => p.id === selectedId); }
+function arrivalQueue() { return planes.filter(p => p.kind === 'ARRIVAL' && !p.landed).sort((a, b) => Number(a.id.slice(2)) - Number(b.id.slice(2))); }
+function holdingRoute(p: Plane): Point[] {
+  return p.x < W / 2
+    ? [{ x: 135, y: 155 }, { x: 175, y: 105 }, { x: 245, y: 115 }, { x: 265, y: 180 }]
+    : [{ x: 865, y: 445 }, { x: 825, y: 495 }, { x: 755, y: 485 }, { x: 735, y: 420 }];
+}
 function papiReadout(p: Plane) {
   const d = Math.max(0, Math.hypot(p.x - (runway.x + 45), p.y - (runway.y + runway.h / 2)));
   const ideal = Math.min(8500, Math.max(0, d * 18));
@@ -43,10 +49,13 @@ function updateHud(force = false) {
   el('safe').textContent = String(safe);
   el('traffic-count').textContent = String(planes.length).padStart(2, '0') + ' ACTIVE';
   const list = el('traffic-list');
-  list.innerHTML = planes.length ? planes.map(p =>
-    '<button class="traffic-row ' + (p.id === selectedId ? 'active ' : '') + (conflictPair?.includes(p.id) ? 'conflict' : '') + '" data-id="' + p.id + '">' +
+  const sequence = arrivalQueue();
+  list.innerHTML = planes.length ? planes.map(p => {
+    const seq = p.kind === 'ARRIVAL' && !p.landed ? sequence.findIndex(a => a.id === p.id) + 1 : 0;
+    return '<button class="traffic-row ' + (p.id === selectedId ? 'active ' : '') + (conflictPair?.includes(p.id) ? 'conflict' : '') + '" data-id="' + p.id + '">' +
     '<span class="plane-mini">' + (p.kind === 'ARRIVAL' ? '↘' : '↗') + '</span><span><b>' +
-    p.callsign + '</b><small>' + p.kind + ' · ' + p.status + '</small></span><i class="traffic-arrow">›</i></button>'
+    p.callsign + '</b><small>' + (seq ? 'ARRIVAL · SEQ ' + String(seq).padStart(2, '0') + ' · ' : '') + p.status + '</small></span><i class="traffic-arrow">›</i></button>';
+  }).join('')
   ).join('') : '<div class="empty-selection">No active traffic. Inject an arrival or departure to begin.</div>';
   list.querySelectorAll<HTMLButtonElement>('[data-id]').forEach(b =>
     b.addEventListener('click', () => sceneRef.selectPlane(b.dataset.id!)));
@@ -296,10 +305,18 @@ class TowerScene extends Phaser.Scene {
     updateHud(); this.draw();
   }
   completeLeg(p: Plane) {
-    if (p.kind === 'ARRIVAL' && !p.landed) {
+    if (p.kind === 'ARRIVAL' && !p.landed && p.status !== 'CLEARED TO LAND') {
+      // Un-cleared arrivals enter a continuous racetrack hold until sequenced for approach.
+      p.status = 'HOLDING · INBOUND'; p.speed = .72; p.route = holdingRoute(p);
+      message(p.callsign + ' established in the holding pattern. Arrival sequence ' + arrivalQueue().findIndex(a => a.id === p.id + 1) + '. Await landing clearance.');
+      updateHud(true);
+    } else if (p.kind === 'ARRIVAL' && !p.landed) {
       p.landed = true; runwayOwner = null; p.status = 'LANDED · TAXIING'; p.speed = .7;
       p.route = [{ x: 430, y: 360 }, { x: 260, y: 360 }, { x: 220, y: 425 }];
       score += 150; safe++; streak++; message(p.callsign + ' landed safely. Taxiing to stand.');
+    } else if (p.kind === 'ARRIVAL' && !p.landed && p.status === 'HOLDING · INBOUND') {
+      // Repeat the four-leg racetrack; auto-route or a manual vector replaces this loop.
+      p.route = holdingRoute(p);
     } else if (p.kind === 'ARRIVAL' && p.landed) {
       message(p.callsign + ' parked at terminal. Arrival complete.');
       planes.splice(planes.indexOf(p), 1); if (selectedId === p.id) selectedId = null;
