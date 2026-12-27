@@ -135,13 +135,13 @@ function updateHud(force = false) {
       (p.kind === 'ARRIVAL' && !p.landed ? '<button class="action-btn" data-hold>' + (p.hold && p.status === 'HOLDING' ? 'EXIT HOLD' : 'HOLD HERE') + '</button>' +
         '<div style="display:flex;gap:6px">' + [4000, 6000, 8000, 10000].map(v => '<button class="action-btn" style="flex:1;opacity:' + (p.level === v ? 1 : .6) + '" data-fl="' + v + '">' + fl(v) + '</button>').join('') + '</div>' : '')
     : '<div class="empty-selection">Select an aircraft on the map or in the traffic list to issue instructions.</div>';
-  const mapSpeed = el('map-speed') as HTMLDivElement;
-  const mapSpeedInput = el('map-speed-slider') as HTMLInputElement;
-  mapSpeed.hidden = !p || p.status === 'PARKED';
-  if (p && document.activeElement !== mapSpeedInput) mapSpeedInput.value = String(p.speedMultiplier);
-  el('map-speed-value').textContent = p ? p.speedMultiplier.toFixed(1) + '×' : '—';
+  const speedControl = el('speed-control') as HTMLDivElement;
+  const speedInput = el('speed-slider') as HTMLInputElement;
+  speedControl.hidden = !p || p.status === 'PARKED';
+  if (p && document.activeElement !== speedInput) speedInput.value = String(p.speedMultiplier);
+  el('speed-value').textContent = p ? p.speedMultiplier.toFixed(1) + '×' : '—';
   const box = el('selection');
-  if (active?.id === 'map-speed-slider' && box.dataset.plane === selectedId) return;
+  if (active?.id === 'speed-slider' && box.dataset.plane === selectedId) return;
   box.dataset.plane = selectedId ?? '';
   box.onpointerdown = e => {
     const button = (e.target as HTMLElement).closest<HTMLElement>('[data-hold],[data-fl]');
@@ -159,13 +159,6 @@ function updateHud(force = false) {
   };
   if (!setHtml(box, selectionHtml)) return;
   document.getElementById('auto-route')?.addEventListener('click', () => sceneRef.autoRoute());
-  const speedInput = document.getElementById('map-speed-slider') as HTMLInputElement | null;
-  speedInput?.addEventListener('input', () => {
-    const selected = selectedPlane(); if (!selected) return;
-    selected.speedMultiplier = Number(speedInput.value);
-    const output = document.getElementById('map-speed-value');
-    if (output) output.textContent = selected.speedMultiplier.toFixed(1) + '×';
-  });
 }
 
 function addPlane(kind: Kind) {
@@ -776,6 +769,37 @@ new Phaser.Game(config);
 el('zoom-in').addEventListener('click', () => sceneRef.zoomBy(0.15));
 el('zoom-out').addEventListener('click', () => sceneRef.zoomBy(-0.15));
 el('zoom-reset').addEventListener('click', () => sceneRef.resetZoom());
+el('speed-slider').addEventListener('input', (event) => {
+  const selected = selectedPlane(); if (!selected) return;
+  selected.speedMultiplier = Number((event.currentTarget as HTMLInputElement).value);
+  el('speed-value').textContent = selected.speedMultiplier.toFixed(1) + '×';
+});
+const gamePanel = document.querySelector<HTMLElement>('.game-panel')!;
+const fullscreenButton = el('fullscreen-btn');
+function syncFullscreenButton() {
+  const active = document.fullscreenElement === gamePanel || gamePanel.classList.contains('immersive');
+  fullscreenButton.textContent = active ? '↙ EXIT FULL SCREEN' : '⛶ FULL SCREEN';
+  fullscreenButton.setAttribute('aria-label', active ? 'Exit full screen' : 'Enter full screen');
+}
+async function toggleFullscreen() {
+  if (document.fullscreenElement === gamePanel) {
+    await document.exitFullscreen();
+    gamePanel.classList.remove('immersive');
+  } else if (gamePanel.classList.contains('immersive')) {
+    gamePanel.classList.remove('immersive');
+  } else if (gamePanel.requestFullscreen) {
+    try { await gamePanel.requestFullscreen(); }
+    catch { gamePanel.classList.add('immersive'); }
+  } else {
+    gamePanel.classList.add('immersive');
+  }
+  syncFullscreenButton();
+}
+fullscreenButton.addEventListener('click', () => { void toggleFullscreen(); });
+document.addEventListener('fullscreenchange', syncFullscreenButton);
+window.addEventListener('keydown', event => {
+  if (event.key === 'Escape') { gamePanel.classList.remove('immersive'); syncFullscreenButton(); }
+});
 el('spawn-btn').addEventListener('click', () => addPlane(Math.random() < .65 ? 'ARRIVAL' : 'DEPARTURE'));
 el('pause-btn').addEventListener('click', () => {
   paused = !paused; el('pause-btn').textContent = paused ? '▶ RESUME' : 'Ⅱ PAUSE';
