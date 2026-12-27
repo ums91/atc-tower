@@ -213,10 +213,11 @@ class TowerScene extends Phaser.Scene {
     this.drawingPlaneId = null;
     this.pressedPlane = null;
     this.pointerStart = hit ? { x: hit.x, y: hit.y } : { x, y };
-    this.drawingOffset = hit ? { x: hit.x - x, y: hit.y - y } : { x: 0, y: 0 };
+    this.drawingOffset = { x: 0, y: 0 }; // the route follows the finger exactly
     if (hit) {
       this.selectPlane(hit.id);
       if (!locked(hit)) this.pressedPlane = hit;
+      else message(hit.callsign + ' is on an automatic sequence and cannot be re-routed.');
       return;
     }
     // A route gesture must begin on an aircraft. Starting on empty terrain
@@ -341,7 +342,9 @@ class TowerScene extends Phaser.Scene {
         const alongTrack = fromWest ? thresholdX - p.x : p.x - thresholdX;
         const aligned = Math.abs(p.y - centreY) <= 22 && headingError <= 14 && alongTrack >= 0 && alongTrack <= 250;
         if (aligned) p.landingLights = true;
-        if (aligned && p.status !== 'CLEARED TO LAND' && !runwayOwner && !arrivalOnFinal(p.id)) {
+        // Never cut short a path the controller drew; capture only after it is flown.
+        const flyingDrawnPath = p.status === 'VECTORED · CONTINUE' && p.route.length > 0;
+        if (aligned && !flyingDrawnPath && p.status !== 'CLEARED TO LAND' && !runwayOwner && !arrivalOnFinal(p.id)) {
           runwayOwner = p.id;
           p.status = 'CLEARED TO LAND';
           p.speed = Math.min(p.speed, .58);
