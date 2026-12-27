@@ -64,3 +64,7 @@ body{background:linear-gradient(180deg,#243d2a 0,#14251b 70%)}
 .incident-card .incident-copy{color:#b9c7ba;font-size:11px}
 .incident-card button{width:100%;margin-top:13px;padding:13px;border:0;border-radius:8px;background:#ff7770;color:#271a18;font:800 11px 'DM Mono';letter-spacing:1px;cursor:pointer}
 .incident-card button:active{transform:scale(.98)}
+
+/* Live loss-of-separation highlighting */
+.traffic-row.conflict{border-color:#ff625b;background:rgba(155,43,38,.2);box-shadow:inset 3px 0 #ff625b}
+.traffic-row.conflict .plane-mini{color:#ff7770}
