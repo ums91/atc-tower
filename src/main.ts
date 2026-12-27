@@ -28,12 +28,6 @@ function showIncident(a: Plane, b: Plane) {
 
 function message(text: string) { el('message').textContent = text; }
 function selectedPlane() { return planes.find(p => p.id === selectedId); }
-function arrivalQueue() { return planes.filter(p => p.kind === 'ARRIVAL' && !p.landed).sort((a, b) => Number(a.id.slice(2)) - Number(b.id.slice(2))); }
-function holdingRoute(p: Plane): Point[] {
-  return p.x < W / 2
-    ? [{ x: 135, y: 155 }, { x: 175, y: 105 }, { x: 245, y: 115 }, { x: 265, y: 180 }]
-    : [{ x: 865, y: 445 }, { x: 825, y: 495 }, { x: 755, y: 485 }, { x: 735, y: 420 }];
-}
 function papiReadout(p: Plane) {
   const d = Math.max(0, Math.hypot(p.x - (runway.x + 45), p.y - (runway.y + runway.h / 2)));
   const ideal = Math.min(8500, Math.max(0, d * 18));
@@ -49,12 +43,10 @@ function updateHud(force = false) {
   el('safe').textContent = String(safe);
   el('traffic-count').textContent = String(planes.length).padStart(2, '0') + ' ACTIVE';
   const list = el('traffic-list');
-  const sequence = arrivalQueue();
   list.innerHTML = planes.length ? planes.map(p => {
-    const seq = p.kind === 'ARRIVAL' && !p.landed ? sequence.findIndex(a => a.id === p.id) + 1 : 0;
     return '<button class="traffic-row ' + (p.id === selectedId ? 'active ' : '') + (conflictPair?.includes(p.id) ? 'conflict' : '') + '" data-id="' + p.id + '">' +
     '<span class="plane-mini">' + (p.kind === 'ARRIVAL' ? '↘' : '↗') + '</span><span><b>' +
-    p.callsign + '</b><small>' + (seq ? 'ARRIVAL · SEQ ' + String(seq).padStart(2, '0') + ' · ' : '') + p.status + '</small></span><i class="traffic-arrow">›</i></button>';
+    p.callsign + '</b><small>' + p.status + '</small></span><i class="traffic-arrow">›</i></button>';
   }).join('') : '<div class="empty-selection">No active traffic. Inject an arrival or departure to begin.</div>';
   list.querySelectorAll<HTMLButtonElement>('[data-id]').forEach(b =>
     b.addEventListener('click', () => sceneRef.selectPlane(b.dataset.id!)));
@@ -237,9 +229,6 @@ class TowerScene extends Phaser.Scene {
     if (Math.hypot(end.x - route[route.length - 1].x, end.y - route[route.length - 1].y) > 5) route.push(end);
     if (route.length < 2) { this.draw(); return; }
     const reachesRunway = this.isRunway(end);
-    if (!reachesRunway && !p.route.length && p.kind === 'ARRIVAL' && p.status === 'INBOUND') {
-      message('Route saved as a vector. Guide the arrival to final approach, then draw a new path to the runway.');
-    }
     if (this.isRunway(end) && runwayOwner && runwayOwner !== p.id) {
       message('Runway occupied by ' + runwayOwner + '. Hold position and wait for clearance.');
       this.draw(); return;
@@ -254,7 +243,7 @@ class TowerScene extends Phaser.Scene {
     } else {
       // A manually drawn route is authoritative: do not hand control back to
       // the automatic arrival racetrack when this vector reaches its endpoint.
-      p.status = 'VECTORED · HOLD';
+      p.status = p.kind === 'ARRIVAL' ? 'VECTORED · CONTINUE' : 'VECTORED · GROUND';
       p.speed = p.kind === 'ARRIVAL' ? .72 : .48;
     }
     message(p.callsign + ' new path accepted. Previous route discarded; following the new vector only.');
@@ -266,7 +255,20 @@ class TowerScene extends Phaser.Scene {
     if (time - this.lastSpawn > 19000 && planes.length < 7) { addPlane(Math.random() < .72 ? 'ARRIVAL' : 'DEPARTURE'); this.lastSpawn = time; }
     const dt = Math.min(delta / 16.67, 2);
     for (const p of [...planes]) {
-      if (!p.route.length) continue;
+      if (!p.route.length) {
+        if (p.kind === 'ARRIVAL' && !p.landed && (p.status === 'INBOUND · HOLDING' || p.status === 'VECTORED · CONTINUE')) {
+          const step = Math.max(0.10, p.speed) * p.speedMultiplier * dt * 0.52;
+          const heading = p.heading * Math.PI / 180;
+          p.x += Math.cos(heading) * step;
+          p.y += Math.sin(heading) * step;
+          if (p.x < -30 || p.x > W + 30 || p.y < -30 || p.y > H + 30) {
+            planes.splice(planes.indexOf(p), 1);
+            if (selectedId === p.id) selectedId = null;
+            message(p.callsign + ' departed the control area.');
+          }
+        }
+        continue;
+      }
       const target = p.route[0], dx = target.x - p.x, dy = target.y - p.y, d = Math.hypot(dx, dy);
       const targetHeading = Math.atan2(dy, dx);
       const currentHeading = p.heading * Math.PI / 180;
@@ -291,6 +293,7 @@ class TowerScene extends Phaser.Scene {
         p.y += (dy / d) * step;
       }
     }
+    this.dispatchDepartureWhenClear();
     // Proximity warning: collision ends the session; close separation breaks the streak.
     let collisionPair: [Plane, Plane] | null = null, nearestPair: [Plane, Plane] | null = null, nearestDistance = Infinity;
     for (let i = 0; i < planes.length; i++) for (let j = i + 1; j < planes.length; j++) {
@@ -308,23 +311,32 @@ class TowerScene extends Phaser.Scene {
     }
     updateHud(); this.draw();
   }
+  dispatchDepartureWhenClear() {
+    if (runwayOwner) return;
+    const departure = planes.find(p => p.kind === 'DEPARTURE' && !p.landed && p.status === 'HOLDING SHORT' && !p.route.length);
+    if (!departure) return;
+    runwayOwner = departure.id;
+    departure.status = 'TAXI TO RUNWAY'; departure.speed = .9;
+    departure.route = [{ x: 320, y: 360 }, { x: 430, y: 360 }, { x: 430, y: 300 }, { x: runway.x + 35, y: runway.y + runway.h / 2 }];
+    message(departure.callsign + ' runway clear. Taxiing for departure.');
+    updateHud(true);
+  }
   completeLeg(p: Plane) {
-    if (p.status === 'VECTORED · HOLD') {
-      p.status = 'HOLDING AT VECTOR'; p.speed = 0; p.route = [];
-      message(p.callsign + ' reached your vector endpoint and is holding position. Draw the next route when ready.');
+    if (p.status === 'VECTORED · CONTINUE') {
+      p.status = 'INBOUND · CONTINUE'; p.route = []; p.speed = .72;
+      message(p.callsign + ' reached the end of your vector and is continuing straight on the last heading.');
       updateHud(true);
-    } else if (p.kind === 'ARRIVAL' && !p.landed && p.status !== 'CLEARED TO LAND' && p.status !== 'HOLDING · INBOUND') {
-      // Un-cleared arrivals enter a continuous racetrack hold until sequenced for approach.
-      p.status = 'HOLDING · INBOUND'; p.speed = .72; p.route = holdingRoute(p);
-      message(p.callsign + ' established in the holding pattern. Arrival sequence ' + arrivalQueue().findIndex(a => a.id === p.id) + 1 + '. Await landing clearance.');
+    } else if (p.status === 'VECTORED · GROUND') {
+      p.status = 'HOLDING SHORT'; p.speed = 0; p.route = [];
+      message(p.callsign + ' reached the taxi vector endpoint. Awaiting runway availability.');
       updateHud(true);
     } else if (p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND') {
       p.landed = true; runwayOwner = null; p.status = 'LANDED · TAXIING'; p.speed = .7;
       p.route = [{ x: 430, y: 360 }, { x: 260, y: 360 }, { x: 220, y: 425 }];
       score += 150; safe++; streak++; message(p.callsign + ' landed safely. Taxiing to stand.');
-    } else if (p.kind === 'ARRIVAL' && !p.landed && p.status === 'HOLDING · INBOUND') {
-      // Repeat the four-leg racetrack; auto-route or a manual vector replaces this loop.
-      p.route = holdingRoute(p);
+    } else if (p.kind === 'ARRIVAL' && !p.landed && (p.status === 'INBOUND · HOLDING' || p.status === 'INBOUND')) {
+      p.status = 'INBOUND · CONTINUE'; p.speed = .72; p.route = [];
+      message(p.callsign + ' continuing straight on present heading.');
     } else if (p.kind === 'ARRIVAL' && p.landed) {
       message(p.callsign + ' parked at terminal. Arrival complete.');
       planes.splice(planes.indexOf(p), 1); if (selectedId === p.id) selectedId = null;
@@ -332,7 +344,7 @@ class TowerScene extends Phaser.Scene {
       p.status = 'TAKEOFF ROLL'; p.speed = 3.0;
       p.route = [{ x: runway.x + runway.w - 20, y: runway.y + runway.h / 2 }];
       message(p.callsign + ' lined up and cleared for takeoff.');
-    } else if (p.status === 'TAXIING TO HOLD' || p.status === 'VECTORED · HOLD') {
+    } else if (p.status === 'TAXIING TO HOLD') {
       p.status = 'HOLDING SHORT'; p.speed = 0;
       message(p.callsign + ' reached its vector endpoint and is holding. Draw a new path when ready.');
     } else {
