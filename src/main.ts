@@ -544,7 +544,7 @@ class TowerScene extends Phaser.Scene {
       const shape = [[19,0],[8,-2],[2,-5],[-2,-18],[-6,-18],[-5,-4],[-13,-7],[-17,-5],[-9,0],[-17,5],[-13,7],[-5,4],[-6,18],[-2,18],[2,5],[8,2]];
       const pts = shape.map(([lx,ly]) => new Phaser.Geom.Point(p.x + lx! * ca - ly! * sa, p.y + lx! * sa + ly! * ca));
       g.fillStyle(0x07151d, .75); g.fillPoints(pts.map(pt => new Phaser.Geom.Point(pt.x + 1.5, pt.y + 1.5)), true);
-      g.fillStyle(0xe8f0ec, 1); g.fillPoints(pts, true);
+      g.fillStyle(p.landed ? 0x42df79 : 0xe8f0ec, 1); g.fillPoints(pts, true);
       g.lineStyle(1.5, p.color, 1); g.strokePoints(pts, true);
       const stripeStart = new Phaser.Geom.Point(p.x - 7 * ca, p.y - 7 * sa);
       const stripeEnd = new Phaser.Geom.Point(p.x + 11 * ca, p.y + 11 * sa);
