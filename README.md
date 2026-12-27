@@ -4,7 +4,6 @@ A browser-based air-traffic-control management game built with Phaser 3, TypeScr
 
 ## Play
 
-Once GitHub Pages is enabled and the deployment workflow succeeds:
 
 https://ums91.github.io/atc-tower/
 
@@ -44,7 +43,5 @@ npm run preview
 ## Deployment
 
 GitHub Actions builds the Vite app and deploys the `dist` directory to GitHub Pages on every push to `main`.
-
-If this is the first deployment, open **Settings → Pages** in the repository and set **Build and deployment → Source** to **GitHub Actions**.
 
 > ATC Tower is an arcade-style training game, not a certified aviation tool. It does not model real aircraft performance, navigation procedures, separation standards or operational clearances.
