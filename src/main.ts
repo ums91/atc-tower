@@ -17,7 +17,7 @@ let selectedId: string | null = null, nextId = 1, sceneRef: TowerScene, runwayOw
 let lastHud = 0;
 
 function message(text: string) { el('message').textContent = text; }
-function selectedPlane() { return planes.find(p => p.id === selectedId); }
+function selectedPlane() { return planes.find(p => p.id === selectedId); }\nfunction papiReadout(p: Plane) {\n  const d = Math.max(0, Math.hypot(p.x - (runway.x + 45), p.y - (runway.y + runway.h / 2)));\n  const ideal = Math.min(8500, Math.max(0, d * 18));\n  const diff = p.altitude - ideal;\n  return diff > 1200 ? '4 WHITE · HIGH' : diff > 350 ? '3 WHITE · 1 RED' : diff < -1200 ? '4 RED · LOW' : diff < -350 ? '1 WHITE · 3 RED' : '2 WHITE · 2 RED';\n}
 function updateHud(force = false) {
   const now = performance.now();
   if (!force && now - lastHud < 250) return;
@@ -40,7 +40,7 @@ function updateHud(force = false) {
       '<div class="detail-grid"><div><small>FLIGHT STATUS</small><b>' + p.status + '</b></div>' +
       '<div><small>SIM SPEED</small><b>' + p.speedMultiplier.toFixed(1) + '×</b></div>' +
       '<div><small>HEADING</small><b>' + Math.round(p.heading).toString().padStart(3, '0') + '°</b></div>' +
-      '<div><small>ALTITUDE</small><b>' + (p.kind === 'ARRIVAL' && !p.landed ? p.altitude + ' FT' : 'GROUND') + '</b></div></div>' +
+      '<div><small>ALTITUDE</small><b>' + (p.kind === 'ARRIVAL' && !p.landed ? Math.round(p.altitude / 100) * 100 + ' FT' : 'GROUND') + '</b></div>' +\n      (p.kind === 'ARRIVAL' && p.status === 'CLEARED TO LAND' ? '<div><small>APPROACH LIGHTS</small><b>' + papiReadout(p) + '</b></div>' : '') + '</div>' +
       '<div class="speed-control"><div><label for="speed-control">AIRCRAFT SPEED</label><strong id="speed-value">' + p.speedMultiplier.toFixed(1) + '×</strong></div>' +
       '<input id="speed-control" type="range" min="0.5" max="2.5" step="0.1" value="' + p.speedMultiplier + '"></div>' +
       '<p class="selection-help">Drag from the aircraft to vector it. Adjust speed with the slider; use AUTO ROUTE for a standard approach or taxi clearance.</p>' +
@@ -93,7 +93,7 @@ class TowerScene extends Phaser.Scene {
     if (runwayOwner && runwayOwner !== p.id) { message('Runway occupied by ' + runwayOwner + '. Hold position and wait for clearance.'); return; }
     runwayOwner = p.id;
     if (p.kind === 'ARRIVAL') {
-      p.route = [{ x: 520, y: 165 }, { x: runway.x + 45, y: runway.y + runway.h / 2 }];
+      p.route = [{ x: 300, y: runway.y + runway.h / 2 }, { x: runway.x + 45, y: runway.y + runway.h / 2 }];
       p.status = 'CLEARED TO LAND'; p.speed = 1.25;
     } else {
       p.route = [{ x: 320, y: 360 }, { x: 430, y: 360 }, { x: 430, y: 300 }, { x: runway.x + 35, y: runway.y + runway.h / 2 }];
@@ -185,6 +185,12 @@ class TowerScene extends Phaser.Scene {
       const turnedHeading = Phaser.Math.Angle.RotateTo(currentHeading, targetHeading, 0.035 * dt);
       p.heading = (turnedHeading * 180 / Math.PI + 360) % 360;
       const step = p.speed * p.speedMultiplier * dt;
+      // Simplified 3-degree-style descent profile for cleared arrivals.
+      if (p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND') {
+        const thresholdDistance = Math.hypot(p.x - (runway.x + 45), p.y - (runway.y + runway.h / 2));
+        const targetAltitude = Math.min(8500, Math.max(0, thresholdDistance * 18));
+        p.altitude += (targetAltitude - p.altitude) * Math.min(0.035 * dt, 1);
+      }
       if (d <= Math.max(step + 3, 7)) {
         p.x = target.x; p.y = target.y; p.route.shift();
         if (!p.route.length) this.completeLeg(p);
@@ -247,6 +253,22 @@ class TowerScene extends Phaser.Scene {
     g.fillStyle(0x9caa9f, 1); g.fillRoundedRect(70, 405, 250, 105, 8);
     g.fillStyle(0x31464b, 1); g.fillRoundedRect(78, 413, 234, 89, 5);
     for (let i = 0; i < 4; i++) { g.fillStyle(0x8db3b0, .65); g.fillRect(90 + i * 52, 424, 34, 24); g.lineStyle(1, 0xc1b88d, .7); g.lineBetween(110 + i * 52, 360, 110 + i * 52, 400); }
+    // Extended runway centreline and simplified final-approach guidance.
+    g.lineStyle(2, 0x91c8bd, .48);
+    for (let x = 185; x < runway.x - 10; x += 18) g.lineBetween(x, runway.y + runway.h / 2, x + 9, runway.y + runway.h / 2);
+    g.lineStyle(1, 0x9ac9b5, .22); g.lineBetween(185, runway.y + 5, runway.x, runway.y + 5); g.lineBetween(185, runway.y + runway.h - 5, runway.x, runway.y + runway.h - 5);
+    // PAPI-style four-light visual aid beside the approach end.
+    const arriving = planes.find(p => p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND');
+    const papiDiff = arriving ? arriving.altitude - Math.min(8500, Math.max(0, Math.hypot(arriving.x - (runway.x + 45), arriving.y - (runway.y + runway.h / 2)) * 18)) : 0;
+    const whiteCount = !arriving ? 2 : papiDiff > 1200 ? 4 : papiDiff > 350 ? 3 : papiDiff < -1200 ? 0 : papiDiff < -350 ? 1 : 2;
+    for (let i = 0; i < 4; i++) {
+      g.fillStyle(i < whiteCount ? 0xfff2d2 : 0xff4545, 1);
+      g.fillCircle(runway.x + 58, runway.y + runway.h + 20 + i * 9, 3.5);
+    }
+    // Runway edge lights.
+    for (let x = runway.x + 22; x < runway.x + runway.w - 10; x += 24) {
+      g.fillStyle(0x9fe7ed, .85); g.fillCircle(x, runway.y - 4, 1.8); g.fillCircle(x, runway.y + runway.h + 4, 1.8);
+    }
     // Radar rings and route lines
     g.lineStyle(1, 0x75b8a5, .22); g.strokeCircle(505, 240, 125); g.strokeCircle(505, 240, 210);
     for (const p of planes) {
@@ -271,7 +293,7 @@ class TowerScene extends Phaser.Scene {
     this.children.list.filter(o => o instanceof Phaser.GameObjects.Text).forEach(o => o.destroy());
     const label = (t: string, x: number, y: number, size = 12, color = '#d4dfd1') =>
       this.add.text(x, y, t, { fontFamily: 'Arial', fontSize: size, color, letterSpacing: 1 }).setDepth(5);
-    label('13', 395, 230, 14, '#f3efdb'); label('31', 862, 230, 14, '#f3efdb'); label('RWY 13 / 31', 600, 290, 12, '#e8e4cf'); label('TERMINAL', 145, 470, 13);
+    label('FINAL APPROACH', 205, 213, 9, '#9bc6b8'); label('PAPI', 454, 286, 9, '#f3d7b6'); label('13', 395, 230, 14, '#f3efdb'); label('31', 862, 230, 14, '#f3efdb'); label('RWY 13 / 31', 600, 290, 12, '#e8e4cf'); label('TERMINAL', 145, 470, 13);
     label('APRON / STANDS', 95, 535, 10, '#9db7ac'); label('APPROACH SECTOR', 55, 55, 11, '#7ea99c');
     label('N', 940, 42, 13); label('SXR · CONTROL ZONE', 730, 555, 11, '#83a99c');
     for (const p of planes) label(p.callsign, p.x + 17, p.y - 18, 11, p.selected ? '#ffe28a' : '#edf5e9');
