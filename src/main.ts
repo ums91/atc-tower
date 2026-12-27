@@ -179,7 +179,7 @@ class TowerScene extends Phaser.Scene {
     this.drawing = null;
     this.drawingPlaneId = null;
     this.pressedPlane = null;
-    this.pointerStart = { x, y };
+    this.pointerStart = hit ? { x: hit.x, y: hit.y } : { x, y };
     this.drawingOffset = hit ? { x: hit.x - x, y: hit.y - y } : { x: 0, y: 0 };
     if (hit) {
       this.selectPlane(hit.id);
