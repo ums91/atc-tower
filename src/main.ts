@@ -270,7 +270,8 @@ class TowerScene extends Phaser.Scene {
       // This prevents slow turns from causing an aircraft to orbit or miss its route.
       const turnedHeading = Phaser.Math.Angle.RotateTo(currentHeading, targetHeading, 0.075 * dt);
       p.heading = (turnedHeading * 180 / Math.PI + 360) % 360;
-      const step = Math.max(0.18, p.speed) * p.speedMultiplier * dt;
+      // Reduced movement scale gives aircraft a steadier, more believable pace on the map.
+      const step = Math.max(0.10, p.speed) * p.speedMultiplier * dt * 0.52;
       // Simplified 3-degree-style descent profile for cleared arrivals.
       if (p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND') {
         const thresholdDistance = Math.hypot(p.x - (runway.x + 45), p.y - (runway.y + runway.h / 2));
@@ -458,13 +459,18 @@ el('pause-btn').addEventListener('click', () => {
   message(paused ? 'Simulation paused.' : 'Simulation resumed.');
 });
 function restartSimulation() {
-  planes.splice(0, planes.length); selectedId = null; runwayOwner = null; incident = null; conflictPair = null;
+  // Rebuild the traffic from a clean shift after a collision or manual reset.
+  planes.splice(0, planes.length);
+  selectedId = null; runwayOwner = null; incident = null; conflictPair = null;
   score = 0; streak = 0; safe = 0; nextId = 1; paused = false; gameOver = false;
-  el('pause-btn').textContent = 'Ⅱ PAUSE'; el('tower-status').textContent = 'OPERATIONAL';
-  const overlay = el('incident-overlay'); overlay.classList.remove('visible'); overlay.setAttribute('aria-hidden', 'true');
-  sceneRef.lastSpawn = 0; sceneRef.resetZoom();
+  el('pause-btn').textContent = 'Ⅱ PAUSE';
+  el('tower-status').textContent = 'OPERATIONAL';
+  const overlay = el('incident-overlay');
+  overlay.classList.remove('visible'); overlay.setAttribute('aria-hidden', 'true');
+  sceneRef.lastSpawn = sceneRef.time.now;
+  sceneRef.resetZoom();
   addPlane('ARRIVAL'); addPlane('ARRIVAL'); addPlane('DEPARTURE'); addPlane('ARRIVAL');
-  message('New shift started. Four aircraft are entering the control zone.'); updateHud(true); sceneRef.draw();
+  message('Traffic reset. A fresh shift with four aircraft is now active.'); updateHud(true); sceneRef.draw();
 }
 el('restart-btn')?.addEventListener('click', restartSimulation);
 el('incident-restart')?.addEventListener('click', restartSimulation);
