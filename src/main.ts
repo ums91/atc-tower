@@ -6,7 +6,7 @@ type Point = { x: number; y: number };
 type Plane = {
   id: string; callsign: string; kind: Kind; x: number; y: number;
   heading: number; speed: number; status: string; color: number;
-  route: Point[]; vector?: Point[]; vectorOrigin?: Point; landingLights?: boolean; landed?: boolean; selected?: boolean; taxiHold?: boolean; statusBeforeTaxiHold?: string; altitude: number; speedMultiplier: number;
+  route: Point[]; vector?: Point[]; vectorOrigin?: Point; landingLights?: boolean; landed?: boolean; selected?: boolean; taxiHold?: boolean; statusBeforeTaxiHold?: string; altitude: number; speedMultiplier: number; stand?: number;
 };
 const W = 1000, H = 620;
 const runway = { x: 390, y: 205, w: 500, h: 72 };
@@ -17,8 +17,11 @@ let selectedId: string | null = null, nextId = 1, sceneRef: TowerScene, runwayOw
 let lastHud = 0;
 let best = 0; try { best = Number(localStorage.getItem('atc-best')) || 0; } catch {}
 const level = () => 1 + Math.floor(safe / 4);
-const onGround = (p: Plane) => !!p.landed || (p.kind === 'DEPARTURE' && p.status !== 'TAKEOFF ROLL');
-const locked = (p: Plane) => !!p.landed || p.status === 'TAKEOFF ROLL';
+const onGround = (p: Plane) => !!p.landed || p.kind === 'DEPARTURE';
+// Ground traffic is sequenced automatically, so the controller only vectors airborne arrivals.
+const locked = onGround;
+const standX = (i: number) => 110 + i * 52;
+const freeStand = () => [0, 1, 2, 3].find(i => !planes.some(p => p.stand === i));
 function award(points: number) {
   safe++; streak++;
   score += points * Math.min(3, 1 + Math.floor((streak - 1) / 3));
@@ -106,9 +109,10 @@ function addPlane(kind: Kind) {
   const id = 'AT' + String(nextId++).padStart(3, '0');
   const airline = ['AI', '6E', 'UK', 'IX', 'QP'];
   const callsign = airline[Math.floor(Math.random() * airline.length)] + String(100 + Math.floor(Math.random() * 899));
+  if (kind === 'DEPARTURE' && planes.filter(p => p.kind === 'DEPARTURE').length >= 2) kind = 'ARRIVAL';
   const spots: Point[] = kind === 'ARRIVAL'
     ? [65, 935].flatMap(x => [75, 190, 450, 545].map(y => ({ x, y })))
-    : [150, 190, 230].map(x => ({ x, y: 360 }));
+    : [0, 1, 2, 3].filter(i => !planes.some(p => p.stand === i)).map(i => ({ x: standX(i), y: 400 }));
   const gap = kind === 'ARRIVAL' ? 200 : 36;
   const free = spots.filter(s => planes.every(q => Math.hypot(q.x - s.x, q.y - s.y) >= gap));
   if (!free.length) { message('No safe entry slot yet. Move traffic and try again.'); return; }
@@ -127,10 +131,10 @@ function addPlane(kind: Kind) {
       : [{ x: 805, y: 500 - Math.random() * 90 }, { x: 700, y: runway.y + runway.h / 2 + 105 }]);
     p.heading = Math.atan2(p.route[0].y - p.y, p.route[0].x - p.x) * 180 / Math.PI;
   } else {
-    p.status = 'TAXIING TO HOLD';
-    p.speed = 0.48;
-    setPlaneRoute(p, [{ x: 260, y: 360 }, { x: 345, y: 360 }]);
-    p.heading = 0;
+    p.status = 'AT STAND';
+    p.speed = 0;
+    p.stand = [0, 1, 2, 3].find(i => standX(i) === spot.x);
+    p.heading = 270;
   }
   planes.push(p);
   updateHud(true); message(p.callsign + ' checking in. Aircraft is moving — tap to select and drag to vector.');
@@ -307,7 +311,13 @@ class TowerScene extends Phaser.Scene {
     }
     // A fresh hand-drawn path is a complete replacement, never an extension of the old route.
     if (runwayOwner === p.id && !reachesRunway) runwayOwner = null;
-    setPlaneRoute(p, route.slice(1));
+    let path = route.slice(1);
+    if (reachesRunway && p.kind === 'ARRIVAL') {
+      const entry = path.findIndex(pt => this.isRunway(pt));
+      const fromWest = path[entry].x < runway.x + runway.w / 2;
+      path = [...path.slice(0, entry), { x: fromWest ? runway.x + 45 : runway.x + runway.w - 45, y: runway.y + runway.h / 2 }];
+    }
+    setPlaneRoute(p, path);
     if (reachesRunway) {
       runwayOwner = p.id;
       p.status = p.kind === 'ARRIVAL' ? 'CLEARED TO LAND' : 'TAXI TO RUNWAY';
@@ -378,6 +388,7 @@ class TowerScene extends Phaser.Scene {
       p.heading = (turnedHeading * 180 / Math.PI + 360) % 360;
       // Reduced movement scale gives aircraft a steadier, more believable pace on the map.
       const step = Math.max(0.10, p.speed) * p.speedMultiplier * dt * 0.52;
+      if (p.landed && p.speed > .6) p.speed = Math.max(.6, p.speed - .007 * dt);
       // Simplified 3-degree-style descent profile for cleared arrivals.
       if (p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND') {
         const thresholdDistance = Math.hypot(p.x - (runway.x + 45), p.y - (runway.y + runway.h / 2));
@@ -403,9 +414,8 @@ class TowerScene extends Phaser.Scene {
     let collisionPair: [Plane, Plane] | null = null, nearestPair: [Plane, Plane] | null = null, nearestDistance = Infinity;
     const movingTraffic = planes.filter(p => p.status !== 'PARKED');
     for (let i = 0; i < movingTraffic.length; i++) for (let j = i + 1; j < movingTraffic.length; j++) {
-      const a = movingTraffic[i], b = movingTraffic[j];
-      const relevant = (!onGround(a) && !onGround(b)) || (this.isRunway(a) && this.isRunway(b));
-      if (!relevant) continue;
+      // Ground aircraft are separated by sequencing; only airborne pairs can collide.
+      if (onGround(movingTraffic[i]) || onGround(movingTraffic[j])) continue;
       const d = Math.hypot(movingTraffic[i].x - movingTraffic[j].x, movingTraffic[i].y - movingTraffic[j].y);
       if (d < 17 && !collisionPair) collisionPair = [movingTraffic[i], movingTraffic[j]];
       if (d < nearestDistance) { nearestDistance = d; nearestPair = [movingTraffic[i], movingTraffic[j]]; }
@@ -424,11 +434,13 @@ class TowerScene extends Phaser.Scene {
     // Keep departures at the holding point until the arriving aircraft has landed
     // and vacated the active runway.
     if (runwayOwner || arrivalOnFinal()) return;
-    const departure = planes.find(p => p.kind === 'DEPARTURE' && !p.landed && p.status === 'HOLDING SHORT' && !p.route.length);
+    if (planes.some(p => p.landed && p.status !== 'PARKED')) return;
+    const departure = planes.find(p => p.kind === 'DEPARTURE' && p.status === 'AT STAND');
     if (!departure) return;
-    runwayOwner = departure.id;
+    const gate = standX(departure.stand ?? 0), y = runway.y + runway.h / 2;
+    runwayOwner = departure.id; departure.stand = undefined;
     departure.status = 'TAXI TO RUNWAY'; departure.speed = .9;
-    setPlaneRoute(departure, [{ x: 320, y: 360 }, { x: 430, y: 360 }, { x: 430, y: 300 }, { x: runway.x + 35, y: runway.y + runway.h / 2 }]);
+    setPlaneRoute(departure, [{ x: gate, y: 380 }, { x: 315, y: 380 }, { x: 350, y: 360 }, { x: 430, y: 360 }, { x: 430, y }]);
     message(departure.callsign + ' runway clear. Taxiing for departure.');
     updateHud(true);
   }
@@ -442,12 +454,14 @@ class TowerScene extends Phaser.Scene {
       message(p.callsign + ' reached the taxi vector endpoint. Awaiting runway availability.');
       updateHud(true);
     } else if (p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND') {
-      p.landed = true; p.landingLights = false; p.color = 0x42df79; p.status = 'LANDED · TAXIING'; p.speed = Math.min(p.speed, .48);
-      // Follow the marked runway exit and west apron taxiway to an assigned stand.
-      const standIndex = (Number(p.id.replace('AT', '')) - 1) % 4;
-      const standX = 110 + standIndex * 52;
-      setPlaneRoute(p, [{ x: 430, y: 360 }, { x: 350, y: 360 }, { x: 315, y: 380 }, { x: standX, y: 380 }]);
-      award(150); message(p.callsign + ' landed safely. Vacating runway and taxiing to stand ' + (standIndex + 1) + '.');
+      p.landed = true; p.landingLights = false; p.color = 0x42df79; p.status = 'LANDED · TAXIING'; p.speed = 1.8; p.altitude = 0;
+      const y = runway.y + runway.h / 2, eastbound = p.x < runway.x + runway.w / 2;
+      p.stand = freeStand();
+      const gate = p.stand === undefined ? 315 : standX(p.stand);
+      // Roll to the far end; eastbound arrivals then backtrack to the west taxiway exit.
+      setPlaneRoute(p, [{ x: eastbound ? runway.x + runway.w - 25 : runway.x + 25, y }, { x: 430, y }, { x: 430, y: 360 },
+        { x: 350, y: 360 }, { x: 315, y: 380 }, { x: gate, y: 380 }, { x: gate, y: 400 }]);
+      award(150); message(p.callsign + ' touched down. Rolling out, then taxiing to the gate.');
     } else if (p.kind === 'ARRIVAL' && !p.landed && (p.status === 'INBOUND · HOLDING' || p.status === 'INBOUND')) {
       p.status = 'INBOUND · CONTINUE'; p.speed = .72; p.route = [];
       message(p.callsign + ' continuing straight on present heading.');
@@ -559,12 +573,10 @@ class TowerScene extends Phaser.Scene {
       }
     }
     for (const p of planes) {
-      if (p.vector?.length && p.vectorOrigin) {
+      // Show only the part of the path still to be flown.
+      if (p.route.length) {
         g.lineStyle(p.selected ? 3 : 2, p.color, p.selected ? .9 : .42);
-        let from = { x: p.vectorOrigin.x, y: p.vectorOrigin.y };
-        for (const pt of p.vector) { g.lineBetween(from.x, from.y, pt.x, pt.y); from = pt; }
-      } else if (p.route.length) {
-        g.lineStyle(2, p.color, .6); let from = { x: p.x, y: p.y };
+        let from = { x: p.x, y: p.y };
         for (const pt of p.route) { g.lineBetween(from.x, from.y, pt.x, pt.y); from = pt; }
       }
       if (p.selected) { g.lineStyle(2, 0xffe28a, .95); g.strokeCircle(p.x, p.y, 24); g.lineStyle(1, 0xffe28a, .5); g.strokeCircle(p.x, p.y, 32); }
