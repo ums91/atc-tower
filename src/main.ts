@@ -41,7 +41,7 @@ function updateHud(force = false) {
       '<div><small>GROUND SPEED</small><b>' + Math.round(p.speed * 18) + ' KT</b></div>' +
       '<div><small>HEADING</small><b>' + Math.round(p.heading).toString().padStart(3, '0') + '°</b></div>' +
       '<div><small>ALTITUDE</small><b>' + (p.kind === 'ARRIVAL' && !p.landed ? p.altitude + ' FT' : 'GROUND') + '</b></div></div>' +
-      '<p class="selection-help">Drag on the airport map to draw a route for this aircraft. For arrivals, finish on the runway; for departures, route to the runway then take off.</p>' +
+      '<p class="selection-help">Touch and drag the aircraft to draw a new heading. While it is moving, draw a temporary vector to redirect it; finish the initial route on the runway.</p>' +
       '<button class="action-btn" id="auto-route">AUTO ROUTE TO RUNWAY</button>'
     : '<div class="empty-selection">Select an aircraft on the map or in the traffic list to issue instructions.</div>';
   document.getElementById('auto-route')?.addEventListener('click', () => sceneRef.autoRoute());
@@ -91,41 +91,76 @@ class TowerScene extends Phaser.Scene {
     }
     message(p.callsign + ' acknowledged. Route assigned. Maintain separation.'); updateHud(true); this.draw();
   }
+  pressedPlane: Plane | null = null;
+  pointerStart: Point | null = null;
   pointerDown(pointer: Phaser.Input.Pointer) {
     const x = pointer.worldX, y = pointer.worldY;
     const hit = [...planes].reverse().find(p => Math.hypot(p.x - x, p.y - y) < 27);
-    if (hit) { this.selectPlane(hit.id); return; }
-    if (selectedPlane() && x > 15 && x < W - 15 && y > 15 && y < H - 15) {
-      this.drawing = [{ x: selectedPlane()!.x, y: selectedPlane()!.y }, { x, y }];
+    this.drawing = null;
+    this.pressedPlane = null;
+    this.pointerStart = { x, y };
+    if (hit) {
+      this.selectPlane(hit.id);
+      this.pressedPlane = hit;
+      return;
+    }
+    const p = selectedPlane();
+    if (p && x > 15 && x < W - 15 && y > 15 && y < H - 15) {
+      this.drawing = [{ x: p.x, y: p.y }];
     }
   }
   pointerMove(pointer: Phaser.Input.Pointer) {
-    if (!this.drawing || !pointer.isDown) return;
+    if (!pointer.isDown) return;
     const x = Phaser.Math.Clamp(pointer.worldX, 20, W - 20);
     const y = Phaser.Math.Clamp(pointer.worldY, 20, H - 20);
+    if (this.pressedPlane && this.pointerStart &&
+        Math.hypot(x - this.pointerStart.x, y - this.pointerStart.y) > 10) {
+      const p = this.pressedPlane;
+      this.drawing = [{ x: p.x, y: p.y }];
+      this.pressedPlane = null;
+    }
+    if (!this.drawing) return;
     const last = this.drawing[this.drawing.length - 1];
-    if (Math.hypot(x - last.x, y - last.y) > 9) this.drawing.push({ x, y });
+    if (Math.hypot(x - last.x, y - last.y) > 7) this.drawing.push({ x, y });
     this.draw();
   }
   pointerUp(pointer: Phaser.Input.Pointer) {
-    if (!this.drawing) return;
+    const pressed = this.pressedPlane;
+    this.pressedPlane = null;
+    this.pointerStart = null;
+    if (!this.drawing) {
+      if (pressed) this.selectPlane(pressed.id);
+      return;
+    }
     const p = selectedPlane(), route = this.drawing;
     this.drawing = null;
     if (!p) return;
     const end = { x: Phaser.Math.Clamp(pointer.worldX, 20, W - 20), y: Phaser.Math.Clamp(pointer.worldY, 20, H - 20) };
-    if (Math.hypot(end.x - route[route.length - 1].x, end.y - route[route.length - 1].y) > 6) route.push(end);
-    if (route.length < 2) return;
-    if (p.kind === 'ARRIVAL' && !this.isRunway(end)) {
-      message('Arrival route must finish on the runway. Draw again and end on the runway surface.'); this.draw(); return;
+    if (Math.hypot(end.x - route[route.length - 1].x, end.y - route[route.length - 1].y) > 5) route.push(end);
+    if (route.length < 2) { this.draw(); return; }
+    const isReroute = p.route.length > 0;
+    if (!isReroute && !this.isRunway(end)) {
+      message(p.kind === 'ARRIVAL'
+        ? 'Arrival route must finish on the runway. Drag the aircraft to the runway.'
+        : 'Departure route must finish on the runway. Draw a taxi route ending on the runway.');
+      this.draw(); return;
     }
-    if (p.kind === 'DEPARTURE' && !this.isRunway(end)) {
-      message('Departure route must finish on the runway. Draw a taxi route ending on the runway.'); this.draw(); return;
+    if (this.isRunway(end) && runwayOwner && runwayOwner !== p.id) {
+      message('Runway occupied by ' + runwayOwner + '. Hold position and wait for clearance.');
+      this.draw(); return;
     }
-    if (runwayOwner && runwayOwner !== p.id) { message('Runway occupied by ' + runwayOwner + '. Hold position and wait for clearance.'); this.draw(); return; }
-    runwayOwner = p.id;
-    p.route = route.slice(1); p.status = p.kind === 'ARRIVAL' ? 'CLEARED TO LAND' : 'TAXI TO RUNWAY';
+    const remainingRoute = isReroute ? p.route.slice() : [];
+    p.route = [...route.slice(1), ...remainingRoute];
+    if (this.isRunway(end)) {
+      runwayOwner = p.id;
+      p.status = p.kind === 'ARRIVAL' ? 'CLEARED TO LAND' : 'TAXI TO RUNWAY';
+    } else {
+      p.status = 'VECTORING';
+    }
     p.speed = p.kind === 'ARRIVAL' ? 1.2 : .9;
-    message(p.callsign + ' route received. Monitor separation and runway occupancy.');
+    message(isReroute
+      ? p.callsign + ' new heading and route acknowledged. Previous clearance retained beyond the new vector.'
+      : p.callsign + ' route received. Monitor separation and runway occupancy.');
     updateHud(true); this.draw();
   }
   isRunway(p: Point) { return p.x >= runway.x && p.x <= runway.x + runway.w && p.y >= runway.y - 9 && p.y <= runway.y + runway.h + 9; }
