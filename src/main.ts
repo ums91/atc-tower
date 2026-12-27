@@ -35,14 +35,14 @@ function updateHud(force = false) {
   list.querySelectorAll<HTMLButtonElement>('[data-id]').forEach(b =>
     b.addEventListener('click', () => sceneRef.selectPlane(b.dataset.id!)));
   const p = selectedPlane();
-  el('selection').innerHTML = p
+  if (document.activeElement?.id !== 'speed-control') el('selection').innerHTML = p
     ? '<div class="flight-id"><strong>' + p.callsign + '</strong><span class="type-chip">' + p.kind + '</span></div>' +
       '<div class="detail-grid"><div><small>FLIGHT STATUS</small><b>' + p.status + '</b></div>' +
       '<div><small>GROUND SPEED</small><b>' + Math.round(p.speed * p.speedMultiplier * 18) + ' KT</b></div>' +
       '<div><small>HEADING</small><b>' + Math.round(p.heading).toString().padStart(3, '0') + '°</b></div>' +
       '<div><small>ALTITUDE</small><b>' + (p.kind === 'ARRIVAL' && !p.landed ? p.altitude + ' FT' : 'GROUND') + '</b></div></div>' +
       '<div class="speed-control"><div><label for="speed-control">AIRCRAFT SPEED</label><strong id="speed-value">' + p.speedMultiplier.toFixed(1) + '×</strong></div>' +
-      '<input id="speed-control" type="range" min="0.5" max="2.5" step="0.1" value="' + p.speedMultiplier + '" ' + (!p.route.length ? 'disabled' : '') + '></div>' +
+      '<input id="speed-control" type="range" min="0.5" max="2.5" step="0.1" value="' + p.speedMultiplier + '"></div>' +
       '<p class="selection-help">Drag from the aircraft to vector it. Adjust speed with the slider; use AUTO ROUTE for a standard approach or taxi clearance.</p>' +
       '<button class="action-btn" id="auto-route">AUTO ROUTE TO RUNWAY</button>'
     : '<div class="empty-selection">Select an aircraft on the map or in the traffic list to issue instructions.</div>';
