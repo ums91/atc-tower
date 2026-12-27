@@ -20,7 +20,7 @@ const seqTag = (p: Plane) => seqOf(p) ? ' · SEQ ' + seqOf(p) : '';
 const fl = (ft: number) => 'FL' + String(Math.round(ft / 100)).padStart(3, '0');
 const cy = runway.y + runway.h / 2;
 const threshold = (west: boolean): Point => ({ x: west ? runway.x + 45 : runway.x + runway.w - 45, y: cy });
-const approachFix = (west: boolean): Point => ({ x: west ? runway.x - 155 : runway.x + runway.w + 85, y: cy });
+const approachFix = (west: boolean): Point => ({ x: west ? runway.x - 200 : runway.x + runway.w + 85, y: cy });
 function orbit(p: Plane) {
   const h = p.heading * Math.PI / 180, x = p.x - Math.sin(h) * 30, y = p.y + Math.cos(h) * 30;
   p.hold = { x, y, a: Math.atan2(p.y - y, p.x - x) }; p.route = [];
@@ -476,9 +476,10 @@ class TowerScene extends Phaser.Scene {
         const direction = fromWest ? 0 : 180;
         const headingError = Math.abs((((p.heading - direction) + 540) % 360) - 180);
         const alongTrack = fromWest ? thresholdX - p.x : p.x - thresholdX;
-        const inApproach = Math.abs(p.y - centreY) <= 48 && headingError <= 50 && alongTrack >= 150 && alongTrack <= 380;
-        if (!inApproach) p.noCapture = false;
-        if (inApproach && !p.noCapture && !p.hold && p.status !== 'CLEARED TO LAND' && p.status !== 'SEQUENCED') { sequence(p, fromWest); updateHud(true); }
+        // Lock-on gate: reaching it starts a straight-in approach, held until the controller re-routes.
+        const gate = approachFix(fromWest), atGate = Math.hypot(p.x - gate.x, p.y - gate.y) <= 36;
+        if (!atGate) p.noCapture = false;
+        if (atGate && headingError <= 100 && !p.noCapture && !p.hold && p.status !== 'CLEARED TO LAND' && p.status !== 'SEQUENCED') { sequence(p, fromWest); updateHud(true); }
         if (p.status === 'CLEARED TO LAND' && alongTrack < 320 && p.speed > .4) p.speed = Math.max(.4, p.speed - .006 * dt);
       }
       if (p.kind === 'ARRIVAL' && !p.landed && p.status !== 'CLEARED TO LAND') {
@@ -661,11 +662,16 @@ class TowerScene extends Phaser.Scene {
     for (let x = 185; x < runway.x - 10; x += 18) g.lineBetween(x, runway.y + runway.h / 2, x + 9, runway.y + runway.h / 2);
     g.lineStyle(1, 0x9ac9b5, .22); g.lineBetween(185, runway.y + 5, runway.x, runway.y + 5); g.lineBetween(185, runway.y + runway.h - 5, runway.x, runway.y + runway.h - 5);
     const flash = Math.floor(this.time.now / 110) % 9;
-    for (let i = 0; i < 9; i++) { g.fillStyle(0xfff6c8, i === flash ? 1 : .35); g.fillCircle(210 + i * 20, runway.y + runway.h / 2, i === flash ? 5 : 2.5); }
+    for (let i = 0; i < 9; i++) { g.fillStyle(0xfff6c8, i === flash ? 1 : .35); g.fillCircle(190 + i * 22, runway.y + runway.h / 2, i === flash ? 5 : 2.5); }
     g.fillStyle(0xf4f1dc, .95);
     for (const x of [runway.x + 58, runway.x + runway.w - 72]) for (let i = 0; i < 8; i++) if (i !== 3 && i !== 4) g.fillRect(x, runway.y + 7 + i * 8, 14, 4);
     for (const x of [runway.x + 120, runway.x + runway.w - 148]) { g.fillRect(x, runway.y + 16, 28, 8); g.fillRect(x, runway.y + 48, 28, 8); }
     for (let i = 0; i < 4; i++) { g.fillStyle(0x5dff8a, 1); g.fillCircle(runway.x - 4, runway.y + 10 + i * 17, 2.5); g.fillStyle(0xff4545, 1); g.fillCircle(runway.x + runway.w + 4, runway.y + 10 + i * 17, 2.5); }
+    // Lock-on gates at each end of the approach.
+    for (const west of [true, false]) {
+      const f = approachFix(west);
+      g.lineStyle(2, 0xffe28a, .55 + .3 * Math.sin(this.time.now / 300)); g.strokeCircle(f.x, f.y, 16); g.strokeCircle(f.x, f.y, 4);
+    }
     // PAPI-style four-light visual aid beside the approach end.
     const arriving = planes.find(p => p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND');
     const papiDiff = arriving ? arriving.altitude - Math.min(8500, Math.max(0, Math.hypot(arriving.x - (runway.x + 45), arriving.y - (runway.y + runway.h / 2)) * 18)) : 0;
