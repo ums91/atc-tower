@@ -51,3 +51,16 @@ body{background:linear-gradient(180deg,#243d2a 0,#14251b 70%)}
   .score-grid strong{font-size:20px}
   footer{padding:10px 3px 16px}
 }
+
+/* Collision / incident presentation */
+.map-stage{position:relative}
+.incident-overlay{position:absolute;inset:0;z-index:20;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(8,17,13,.76);backdrop-filter:blur(5px)}
+.incident-overlay.visible{display:flex}
+.incident-card{width:min(390px,100%);padding:25px 22px;text-align:center;border:1px solid #ff7777;border-radius:16px;background:linear-gradient(155deg,#3b2422,#1d2822 75%);box-shadow:0 20px 70px #0009}
+.incident-icon{width:48px;height:48px;margin:0 auto 12px;border:2px solid #ff7777;border-radius:50%;display:grid;place-items:center;color:#ff7777;font-size:27px;font-weight:800}
+.incident-kicker{font:10px 'DM Mono';letter-spacing:2px;color:#ffaaa0}
+.incident-card h2{margin:8px 0;font:800 27px 'Barlow Condensed';letter-spacing:1px;color:#fff0e8}
+.incident-card p{margin:9px 0;color:#f0c9bd;font-size:12px;line-height:1.55}
+.incident-card .incident-copy{color:#b9c7ba;font-size:11px}
+.incident-card button{width:100%;margin-top:13px;padding:13px;border:0;border-radius:8px;background:#ff7770;color:#271a18;font:800 11px 'DM Mono';letter-spacing:1px;cursor:pointer}
+.incident-card button:active{transform:scale(.98)}
