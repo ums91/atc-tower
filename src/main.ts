@@ -13,7 +13,7 @@ const runway = { x: 390, y: 205, w: 500, h: 72 };
 const planes: Plane[] = [];
 const el = (id: string) => document.getElementById(id)!;
 let score = 0, streak = 0, safe = 0, paused = false, gameOver = false;
-let selectedId: string | null = null, nextId = 1, sceneRef: TowerScene;
+let selectedId: string | null = null, nextId = 1, sceneRef: TowerScene, runwayOwner: string | null = null;
 let lastHud = 0;
 
 function message(text: string) { el('message').textContent = text; }
@@ -80,6 +80,8 @@ class TowerScene extends Phaser.Scene {
   }
   autoRoute() {
     const p = selectedPlane(); if (!p) return;
+    if (runwayOwner && runwayOwner !== p.id) { message('Runway occupied by ' + runwayOwner + '. Hold position and wait for clearance.'); return; }
+    runwayOwner = p.id;
     if (p.kind === 'ARRIVAL') {
       p.route = [{ x: 520, y: 165 }, { x: runway.x + 45, y: runway.y + runway.h / 2 }];
       p.status = 'CLEARED TO LAND'; p.speed = 1.25;
@@ -119,6 +121,8 @@ class TowerScene extends Phaser.Scene {
     if (p.kind === 'DEPARTURE' && !this.isRunway(end)) {
       message('Departure route must finish on the runway. Draw a taxi route ending on the runway.'); this.draw(); return;
     }
+    if (runwayOwner && runwayOwner !== p.id) { message('Runway occupied by ' + runwayOwner + '. Hold position and wait for clearance.'); this.draw(); return; }
+    runwayOwner = p.id;
     p.route = route.slice(1); p.status = p.kind === 'ARRIVAL' ? 'CLEARED TO LAND' : 'TAXI TO RUNWAY';
     p.speed = p.kind === 'ARRIVAL' ? 1.2 : .9;
     message(p.callsign + ' route received. Monitor separation and runway occupancy.');
@@ -151,7 +155,7 @@ class TowerScene extends Phaser.Scene {
   }
   completeLeg(p: Plane) {
     if (p.kind === 'ARRIVAL' && !p.landed) {
-      p.landed = true; p.status = 'LANDED · TAXIING'; p.speed = .7;
+      p.landed = true; runwayOwner = null; p.status = 'LANDED · TAXIING'; p.speed = .7;
       p.route = [{ x: 430, y: 360 }, { x: 260, y: 360 }, { x: 220, y: 425 }];
       score += 150; safe++; streak++; message(p.callsign + ' landed safely. Taxiing to stand.');
     } else if (p.kind === 'ARRIVAL' && p.landed) {
@@ -162,7 +166,7 @@ class TowerScene extends Phaser.Scene {
       p.route = [{ x: runway.x + runway.w - 20, y: runway.y + runway.h / 2 }];
       message(p.callsign + ' lined up and cleared for takeoff.');
     } else {
-      score += 100; safe++; streak++; message(p.callsign + ' departed safely. Airspace clear.');
+      runwayOwner = null; score += 100; safe++; streak++; message(p.callsign + ' departed safely. Airspace clear.');
       planes.splice(planes.indexOf(p), 1); if (selectedId === p.id) selectedId = null;
     }
     updateHud(true);
@@ -222,7 +226,7 @@ el('pause-btn').addEventListener('click', () => {
   message(paused ? 'Simulation paused.' : 'Simulation resumed.');
 });
 el('restart-btn')?.addEventListener('click', () => {
-  planes.splice(0, planes.length); selectedId = null; score = 0; streak = 0; safe = 0;
+  planes.splice(0, planes.length); selectedId = null; runwayOwner = null; score = 0; streak = 0; safe = 0;
   paused = false; gameOver = false; el('pause-btn').textContent = 'Ⅱ PAUSE';
   el('tower-status').textContent = 'OPERATIONAL'; addPlane('ARRIVAL'); addPlane('DEPARTURE');
   message('New shift started. Welcome back to Srinagar Tower.'); updateHud(true);
