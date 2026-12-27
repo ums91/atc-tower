@@ -309,7 +309,7 @@ class TowerScene extends Phaser.Scene {
       p.status = 'HOLDING · INBOUND'; p.speed = .72; p.route = holdingRoute(p);
       message(p.callsign + ' established in the holding pattern. Arrival sequence ' + arrivalQueue().findIndex(a => a.id === p.id) + 1 + '. Await landing clearance.');
       updateHud(true);
-    } else if (p.kind === 'ARRIVAL' && !p.landed) {
+    } else if (p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND') {
       p.landed = true; runwayOwner = null; p.status = 'LANDED · TAXIING'; p.speed = .7;
       p.route = [{ x: 430, y: 360 }, { x: 260, y: 360 }, { x: 220, y: 425 }];
       score += 150; safe++; streak++; message(p.callsign + ' landed safely. Taxiing to stand.');
