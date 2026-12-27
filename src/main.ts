@@ -356,6 +356,16 @@ class TowerScene extends Phaser.Scene {
       p.heading = (turnedHeading * 180 / Math.PI + 360) % 360;
       // Reduced movement scale gives aircraft a steadier, more believable pace on the map.
       const step = Math.max(0.10, p.speed) * p.speedMultiplier * dt * 0.52;
+      // Last-moment taxi separation guard: never advance a ground aircraft into
+      // another moving/holding taxi aircraft's protected 24-unit bubble.
+      if (isTaxiingGround(p)) {
+        const nextX = p.x + (dx / d) * step, nextY = p.y + (dy / d) * step;
+        const taxiConflict = planes.some(q => q.id !== p.id && isTaxiingGround(q) && Math.hypot(q.x - nextX, q.y - nextY) < 24);
+        if (taxiConflict) {
+          if (!p.taxiHold) { p.statusBeforeTaxiHold = p.status; p.taxiHold = true; p.status = 'HOLDING FOR TAXI TRAFFIC'; }
+          continue;
+        }
+      }
       // Simplified 3-degree-style descent profile for cleared arrivals.
       if (p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND') {
         const thresholdDistance = Math.hypot(p.x - (runway.x + 45), p.y - (runway.y + runway.h / 2));
