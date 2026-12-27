@@ -15,6 +15,15 @@ const el = (id: string) => document.getElementById(id)!;
 let score = 0, streak = 0, safe = 0, paused = false, gameOver = false;
 let selectedId: string | null = null, nextId = 1, sceneRef: TowerScene, runwayOwner: string | null = null;
 let lastHud = 0;
+let incident: { callsigns: string[]; x: number; y: number } | null = null;
+function showIncident(a: Plane, b: Plane) {
+  incident = { callsigns: [a.callsign, b.callsign], x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const overlay = el('incident-overlay');
+  el('incident-title').textContent = 'AIRCRAFT COLLISION';
+  el('incident-detail').textContent = a.callsign + ' and ' + b.callsign + ' — loss of separation.';
+  overlay.classList.add('visible'); overlay.setAttribute('aria-hidden', 'false');
+  el('tower-status').textContent = 'COLLISION';
+}
 
 function message(text: string) { el('message').textContent = text; }
 function selectedPlane() { return planes.find(p => p.id === selectedId); }
@@ -269,12 +278,16 @@ class TowerScene extends Phaser.Scene {
       }
     }
     // Proximity warning: collision ends the session; close separation breaks the streak.
-    let collision = false, warning = false;
+    let collisionPair: [Plane, Plane] | null = null, warning = false;
     for (let i = 0; i < planes.length; i++) for (let j = i + 1; j < planes.length; j++) {
       const d = Math.hypot(planes[i].x - planes[j].x, planes[i].y - planes[j].y);
-      if (d < 17) collision = true; else if (d < 34) warning = true;
+      if (d < 17 && !collisionPair) collisionPair = [planes[i], planes[j]];
+      else if (d < 34) warning = true;
     }
-    if (collision) { gameOver = true; streak = 0; message('✖ AIRCRAFT CONFLICT. Simulation over — restart to try again.'); el('tower-status').textContent = 'INCIDENT'; }
+    if (collisionPair) {
+      gameOver = true; streak = 0; showIncident(collisionPair[0], collisionPair[1]);
+      message('COLLISION DETECTED — ' + collisionPair[0].callsign + ' / ' + collisionPair[1].callsign + '. Simulation stopped.');
+    }
     else if (warning) { streak = 0; message('⚠ LOSS OF SEPARATION WARNING — redirect traffic immediately.'); }
     updateHud(); this.draw();
   }
@@ -366,6 +379,12 @@ class TowerScene extends Phaser.Scene {
     for (let x = runway.x + 22; x < runway.x + runway.w - 10; x += 24) {
       g.fillStyle(0x9fe7ed, .85); g.fillCircle(x, runway.y - 4, 1.8); g.fillCircle(x, runway.y + runway.h + 4, 1.8);
     }
+    // Collision marker remains visible beneath the incident overlay.
+    if (incident) {
+      g.lineStyle(4, 0xff3b3b, 1); g.strokeCircle(incident.x, incident.y, 30);
+      g.lineStyle(3, 0xff3b3b, 1); g.lineBetween(incident.x - 20, incident.y - 20, incident.x + 20, incident.y + 20);
+      g.lineBetween(incident.x + 20, incident.y - 20, incident.x - 20, incident.y + 20);
+    }
     // Radar rings and route lines
     g.lineStyle(1, 0x75b8a5, .22); g.strokeCircle(505, 240, 125); g.strokeCircle(505, 240, 210);
     for (const p of planes) {
@@ -411,12 +430,17 @@ el('pause-btn').addEventListener('click', () => {
   paused = !paused; el('pause-btn').textContent = paused ? '▶ RESUME' : 'Ⅱ PAUSE';
   message(paused ? 'Simulation paused.' : 'Simulation resumed.');
 });
-el('restart-btn')?.addEventListener('click', () => {
-  planes.splice(0, planes.length); selectedId = null; runwayOwner = null; score = 0; streak = 0; safe = 0;
-  paused = false; gameOver = false; el('pause-btn').textContent = 'Ⅱ PAUSE';
-  el('tower-status').textContent = 'OPERATIONAL'; addPlane('ARRIVAL'); addPlane('DEPARTURE');
-  message('New shift started. Welcome back to Srinagar Tower.'); updateHud(true);
-});
+function restartSimulation() {
+  planes.splice(0, planes.length); selectedId = null; runwayOwner = null; incident = null;
+  score = 0; streak = 0; safe = 0; nextId = 1; paused = false; gameOver = false;
+  el('pause-btn').textContent = 'Ⅱ PAUSE'; el('tower-status').textContent = 'OPERATIONAL';
+  const overlay = el('incident-overlay'); overlay.classList.remove('visible'); overlay.setAttribute('aria-hidden', 'true');
+  sceneRef.lastSpawn = 0; sceneRef.resetZoom();
+  addPlane('ARRIVAL'); addPlane('ARRIVAL'); addPlane('DEPARTURE'); addPlane('ARRIVAL');
+  message('New shift started. Four aircraft are entering the control zone.'); updateHud(true); sceneRef.draw();
+}
+el('restart-btn')?.addEventListener('click', restartSimulation);
+el('incident-restart')?.addEventListener('click', restartSimulation);
 setInterval(() => {
   const now = new Date(); el('clock').textContent = 'DAY 01 · ' + now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 }, 1000);
