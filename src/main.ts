@@ -74,8 +74,21 @@ function addPlane(kind: Kind) {
         heading: 0, speed: .72, status: 'INBOUND', color: 0x57d8ff, route: [], altitude: 8500, speedMultiplier: 1 }
     : { id, callsign, kind, x: 150 + Math.random() * 130, y: 360, heading: 0,
         speed: 0, status: 'AT STAND', color: 0xffbd69, route: [], altitude: 0, speedMultiplier: 1 };
+  // Keep traffic visibly alive from the start; the controller can vector any aircraft at any time.
+  if (kind === 'ARRIVAL') {
+    p.status = 'INBOUND · HOLDING';
+    const fromLeft = p.x < W / 2;
+    p.route = fromLeft
+      ? [{ x: 190, y: 120 + Math.random() * 90 }, { x: 285, y: runway.y + runway.h / 2 - 95 }]
+      : [{ x: 805, y: 500 - Math.random() * 90 }, { x: 700, y: runway.y + runway.h / 2 + 105 }];
+    p.heading = Math.atan2(p.route[0].y - p.y, p.route[0].x - p.x) * 180 / Math.PI;
+  } else {
+    p.status = 'TAXIING TO HOLD';
+    p.route = [{ x: 260, y: 360 }, { x: 345, y: 360 }];
+    p.heading = 0;
+  }
   planes.push(p);
-  updateHud(true); message(p.callsign + ' checking in. Select the aircraft and draw its route.');
+  updateHud(true); message(p.callsign + ' checking in. Aircraft is moving — tap to select and drag to vector.');
 }
 class TowerScene extends Phaser.Scene {
   graphics!: Phaser.GameObjects.Graphics;
@@ -83,6 +96,9 @@ class TowerScene extends Phaser.Scene {
   lastSpawn = 0;
   pinchDistance = 0;
   pinchZoom = 1;
+  pinchMidpoint: Point | null = null;
+  pinchStartMidpoint: Point | null = null;
+  pinchStartScroll: Point | null = null;
   constructor() { super('tower'); }
   create() {
     sceneRef = this; this.graphics = this.add.graphics();
@@ -123,6 +139,11 @@ class TowerScene extends Phaser.Scene {
     if (this.input.pointer1.isDown && this.input.pointer2.isDown) {
       this.pinchDistance = Phaser.Math.Distance.Between(this.input.pointer1.x, this.input.pointer1.y, this.input.pointer2.x, this.input.pointer2.y);
       this.pinchZoom = this.cameras.main.zoom;
+      this.pinchStartMidpoint = {
+        x: (this.input.pointer1.x + this.input.pointer2.x) / 2,
+        y: (this.input.pointer1.y + this.input.pointer2.y) / 2
+      };
+      this.pinchStartScroll = { x: this.cameras.main.scrollX, y: this.cameras.main.scrollY };
       this.drawing = null; this.pressedPlane = null; return;
     }
     const x = pointer.worldX, y = pointer.worldY;
@@ -143,7 +164,22 @@ class TowerScene extends Phaser.Scene {
   pointerMove(pointer: Phaser.Input.Pointer) {
     if (this.input.pointer1.isDown && this.input.pointer2.isDown) {
       const distance = Phaser.Math.Distance.Between(this.input.pointer1.x, this.input.pointer1.y, this.input.pointer2.x, this.input.pointer2.y);
-      if (this.pinchDistance > 0) this.cameras.main.setZoom(Phaser.Math.Clamp(this.pinchZoom * distance / this.pinchDistance, 0.8, 2.1));
+      const midpoint = {
+        x: (this.input.pointer1.x + this.input.pointer2.x) / 2,
+        y: (this.input.pointer1.y + this.input.pointer2.y) / 2
+      };
+      if (this.pinchDistance > 0) {
+        const zoom = Phaser.Math.Clamp(this.pinchZoom * distance / this.pinchDistance, 0.8, 2.4);
+        this.cameras.main.setZoom(zoom);
+        if (this.pinchStartMidpoint && this.pinchStartScroll) {
+          const dx = midpoint.x - this.pinchStartMidpoint.x;
+          const dy = midpoint.y - this.pinchStartMidpoint.y;
+          this.cameras.main.setScroll(
+            this.pinchStartScroll.x - dx / zoom,
+            this.pinchStartScroll.y - dy / zoom
+          );
+        }
+      }
       this.drawing = null; this.pressedPlane = null; return;
     }
     if (!pointer.isDown) return;
@@ -161,7 +197,10 @@ class TowerScene extends Phaser.Scene {
     this.draw();
   }
   pointerUp(pointer: Phaser.Input.Pointer) {
-    if (this.pinchDistance > 0) { this.pinchDistance = 0; this.drawing = null; this.pressedPlane = null; return; }
+    if (this.pinchDistance > 0) {
+      this.pinchDistance = 0; this.pinchStartMidpoint = null; this.pinchStartScroll = null;
+      this.drawing = null; this.pressedPlane = null; return;
+    }
     const pressed = this.pressedPlane;
     this.pressedPlane = null;
     this.pointerStart = null;
@@ -257,26 +296,34 @@ class TowerScene extends Phaser.Scene {
   }
   draw() {
     const g = this.graphics; g.clear();
-    g.fillStyle(0x102b32, 1); g.fillRect(0, 0, W, H);
-    // Kashmir valley backdrop: layered foothills beyond the airport perimeter.
-    g.fillStyle(0x1b3538, 1); g.fillRect(0, 0, W, H);
-    g.fillStyle(0x304b46, .75); g.fillPoints([new Phaser.Geom.Point(0, 118), new Phaser.Geom.Point(90, 58), new Phaser.Geom.Point(175, 105), new Phaser.Geom.Point(270, 42), new Phaser.Geom.Point(365, 112), new Phaser.Geom.Point(475, 55), new Phaser.Geom.Point(590, 108), new Phaser.Geom.Point(705, 48), new Phaser.Geom.Point(825, 106), new Phaser.Geom.Point(930, 52), new Phaser.Geom.Point(1000, 104), new Phaser.Geom.Point(1000, 0), new Phaser.Geom.Point(0, 0)], true);
-    g.fillStyle(0x263f3d, .85); g.fillPoints([new Phaser.Geom.Point(0, 535), new Phaser.Geom.Point(115, 485), new Phaser.Geom.Point(235, 545), new Phaser.Geom.Point(360, 492), new Phaser.Geom.Point(495, 548), new Phaser.Geom.Point(635, 488), new Phaser.Geom.Point(770, 545), new Phaser.Geom.Point(900, 490), new Phaser.Geom.Point(1000, 530), new Phaser.Geom.Point(1000, 620), new Phaser.Geom.Point(0, 620)], true);
-    g.fillStyle(0x173a3c, .96); g.fillRoundedRect(25, 20, 950, 580, 22);
+    g.fillStyle(0x6f9d4f, 1); g.fillRect(0, 0, W, H);
+    // Broad green airport grounds with landscaped Kashmir foothills beyond the perimeter.
+    g.fillStyle(0x477d43, 1); g.fillRect(0, 0, W, H);
+    g.fillStyle(0x79a95a, .75); g.fillPoints([new Phaser.Geom.Point(0, 118), new Phaser.Geom.Point(90, 58), new Phaser.Geom.Point(175, 105), new Phaser.Geom.Point(270, 42), new Phaser.Geom.Point(365, 112), new Phaser.Geom.Point(475, 55), new Phaser.Geom.Point(590, 108), new Phaser.Geom.Point(705, 48), new Phaser.Geom.Point(825, 106), new Phaser.Geom.Point(930, 52), new Phaser.Geom.Point(1000, 104), new Phaser.Geom.Point(1000, 0), new Phaser.Geom.Point(0, 0)], true);
+    g.fillStyle(0x5d8c4c, .85); g.fillPoints([new Phaser.Geom.Point(0, 535), new Phaser.Geom.Point(115, 485), new Phaser.Geom.Point(235, 545), new Phaser.Geom.Point(360, 492), new Phaser.Geom.Point(495, 548), new Phaser.Geom.Point(635, 488), new Phaser.Geom.Point(770, 545), new Phaser.Geom.Point(900, 490), new Phaser.Geom.Point(1000, 530), new Phaser.Geom.Point(1000, 620), new Phaser.Geom.Point(0, 620)], true);
+    g.fillStyle(0x4d8748, .98); g.fillRoundedRect(25, 20, 950, 580, 22);
     // Airfield ground texture and landscaped infield.
-    g.fillStyle(0x244b42, .48); g.fillRoundedRect(38, 32, 924, 556, 16);
-    for (let i = 0; i < 9; i++) { g.fillStyle(i % 2 ? 0x315746 : 0x2b5144, .22); g.fillRect(48 + i * 102, 42, 88, 535); }
-    g.fillStyle(0x49604d, .35); g.fillRoundedRect(345, 150, 590, 180, 14);
+    g.fillStyle(0x6da653, .72); g.fillRoundedRect(38, 32, 924, 556, 16);
+    for (let i = 0; i < 9; i++) { g.fillStyle(i % 2 ? 0x8bbd63 : 0x5f984d, .25); g.fillRect(48 + i * 102, 42, 88, 535); }
+    g.fillStyle(0x91b96a, .45); g.fillRoundedRect(345, 150, 590, 180, 14);
     // Subtle deterministic grass mottling and landscaped drainage/green strips.
     for (let i = 0; i < 95; i++) {
       const gx = 55 + ((i * 137) % 875), gy = 48 + ((i * 83) % 515);
       if ((gx > 365 && gx < 930 && gy > 185 && gy < 300) || (gx < 355 && gy > 345 && gy < 565)) continue;
-      g.fillStyle(i % 3 ? 0x73906a : 0x9aaa70, .12); g.fillEllipse(gx, gy, 9 + (i % 5) * 2, 3 + (i % 3));
+      g.fillStyle(i % 3 ? 0xb4d27a : 0xd0dc8c, .24); g.fillEllipse(gx, gy, 9 + (i % 5) * 2, 3 + (i % 3));
     }
     // Perimeter service road and security fence markers.
-    g.lineStyle(8, 0x34494a, .9); g.strokeRoundedRect(45, 38, 910, 544, 13);
-    g.lineStyle(1, 0xb7c4a2, .35); g.strokeRoundedRect(45, 38, 910, 544, 13);
+    g.lineStyle(8, 0x6c7950, .95); g.strokeRoundedRect(45, 38, 910, 544, 13);
+    g.lineStyle(1, 0xd6e6a8, .65); g.strokeRoundedRect(45, 38, 910, 544, 13);
     for (let x = 62; x < 950; x += 28) { g.fillStyle(0xc1c9a8, .45); g.fillCircle(x, 40, 1.2); g.fillCircle(x, 580, 1.2); }
+    // Mown grass strips, tree clusters and service access details.
+    for (let i = 0; i < 34; i++) {
+      const tx = 72 + ((i * 173) % 850), ty = 72 + ((i * 97) % 470);
+      if ((tx > 365 && tx < 925 && ty > 190 && ty < 295) || (tx < 350 && ty > 345 && ty < 560)) continue;
+      g.fillStyle(0x315e35, .8); g.fillCircle(tx + 2, ty + 3, 5);
+      g.fillStyle(i % 2 ? 0x2f713b : 0x438847, 1); g.fillCircle(tx, ty, 4);
+      g.fillStyle(0xa9c978, .55); g.fillCircle(tx - 1, ty - 2, 1.5);
+    }
     // Runway and markings
     g.fillStyle(0x788483, 1); g.fillRoundedRect(runway.x - 9, runway.y - 9, runway.w + 18, runway.h + 18, 8);
     g.fillStyle(0x303a42, 1); g.fillRoundedRect(runway.x, runway.y, runway.w, runway.h, 4);
