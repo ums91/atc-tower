@@ -137,7 +137,7 @@ function updateHud(force = false) {
     : '<div class="empty-selection">Select an aircraft on the map or in the traffic list to issue instructions.</div>';
   const mapSpeed = el('map-speed') as HTMLDivElement;
   const mapSpeedInput = el('map-speed-slider') as HTMLInputElement;
-  mapSpeed.hidden = !p || !!(p && locked(p));
+  mapSpeed.hidden = !p || p.status === 'PARKED';
   if (p && document.activeElement !== mapSpeedInput) mapSpeedInput.value = String(p.speedMultiplier);
   el('map-speed-value').textContent = p ? p.speedMultiplier.toFixed(1) + '×' : '—';
   const box = el('selection');
@@ -322,7 +322,7 @@ class TowerScene extends Phaser.Scene {
     this.drawingPlaneId = null;
     this.pressedPlane = null;
     this.pointerStart = hit ? { x: hit.x, y: hit.y } : { x, y };
-    this.drawingOffset = { x: 0, y: 0 }; // the route follows the finger exactly
+    this.drawingOffset = hit ? { x: hit.x - x, y: hit.y - y } : { x: 0, y: 0 };
     if (hit) {
       this.selectPlane(hit.id);
       if (!locked(hit)) this.pressedPlane = hit;
