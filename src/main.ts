@@ -104,6 +104,7 @@ function addPlane(kind: Kind) {
 class TowerScene extends Phaser.Scene {
   graphics!: Phaser.GameObjects.Graphics;
   drawing: Point[] | null = null;
+  drawingPlaneId: string | null = null;
   lastSpawn = 0;
   pinchDistance = 0;
   pinchZoom = 1;
@@ -121,6 +122,7 @@ class TowerScene extends Phaser.Scene {
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => this.pointerDown(pointer));
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => this.pointerMove(pointer));
     this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => this.pointerUp(pointer));
+    this.input.on('pointerupoutside', (pointer: Phaser.Input.Pointer) => this.pointerUp(pointer));
     addPlane('ARRIVAL'); addPlane('ARRIVAL'); addPlane('DEPARTURE'); addPlane('ARRIVAL');
     this.scale.on('resize', () => this.draw());
     this.draw();
@@ -155,13 +157,14 @@ class TowerScene extends Phaser.Scene {
         y: (this.input.pointer1.y + this.input.pointer2.y) / 2
       };
       this.pinchStartScroll = { x: this.cameras.main.scrollX, y: this.cameras.main.scrollY };
-      this.drawing = null; this.pressedPlane = null; return;
+      this.drawing = null; this.drawingPlaneId = null; this.pressedPlane = null; return;
     }
     const x = pointer.worldX, y = pointer.worldY;
     // Larger touch target that stays finger-sized at every zoom level.
     const hitRadius = pointer.wasTouch ? 42 / this.cameras.main.zoom : 30;
     const hit = [...planes].reverse().find(p => Math.hypot(p.x - x, p.y - y) < hitRadius);
     this.drawing = null;
+    this.drawingPlaneId = null;
     this.pressedPlane = null;
     this.pointerStart = { x, y };
     if (hit) {
@@ -169,10 +172,8 @@ class TowerScene extends Phaser.Scene {
       this.pressedPlane = hit;
       return;
     }
-    const p = selectedPlane();
-    if (p && x > 15 && x < W - 15 && y > 15 && y < H - 15) {
-      this.drawing = [{ x: p.x, y: p.y }];
-    }
+    // A route gesture must begin on an aircraft. Starting on empty terrain
+    // must never create a path from an unrelated map point to the selected plane.
   }
   pointerMove(pointer: Phaser.Input.Pointer) {
     if (this.input.pointer1.isDown && this.input.pointer2.isDown) {
@@ -193,7 +194,7 @@ class TowerScene extends Phaser.Scene {
           );
         }
       }
-      this.drawing = null; this.pressedPlane = null; return;
+      this.drawing = null; this.drawingPlaneId = null; this.pressedPlane = null; return;
     }
     if (!pointer.isDown) return;
     const x = Phaser.Math.Clamp(pointer.worldX, 20, W - 20);
@@ -202,12 +203,21 @@ class TowerScene extends Phaser.Scene {
         Math.hypot(x - this.pointerStart.x, y - this.pointerStart.y) > 6) {
       const p = this.pressedPlane;
       this.drawing = [{ x: p.x, y: p.y }];
+      this.drawingPlaneId = p.id;
       this.pressedPlane = null;
     }
     if (!this.drawing) return;
     const last = this.drawing[this.drawing.length - 1];
-    // Sample more closely so short finger movements produce a continuous path.
-    if (Math.hypot(x - last.x, y - last.y) > 3.5) this.drawing.push({ x, y });
+    // Interpolate every pointer movement so fast finger swipes do not create
+    // long straight gaps or let the aircraft invent a shortcut between samples.
+    const distance = Math.hypot(x - last.x, y - last.y);
+    const spacing = 4;
+    if (distance >= spacing) {
+      const steps = Math.min(30, Math.floor(distance / spacing));
+      for (let i = 1; i <= steps; i++) {
+        this.drawing.push({ x: last.x + (x - last.x) * i / steps, y: last.y + (y - last.y) * i / steps });
+      }
+    }
     this.draw();
   }
   pointerUp(pointer: Phaser.Input.Pointer) {
@@ -220,10 +230,12 @@ class TowerScene extends Phaser.Scene {
     this.pointerStart = null;
     if (!this.drawing) {
       if (pressed) this.selectPlane(pressed.id);
+      this.drawingPlaneId = null;
       return;
     }
     const p = selectedPlane(), route = this.drawing;
     this.drawing = null;
+    this.drawingPlaneId = null;
     if (!p) return;
     const end = { x: Phaser.Math.Clamp(pointer.worldX, 20, W - 20), y: Phaser.Math.Clamp(pointer.worldY, 20, H - 20) };
     if (Math.hypot(end.x - route[route.length - 1].x, end.y - route[route.length - 1].y) > 5) route.push(end);
@@ -255,6 +267,9 @@ class TowerScene extends Phaser.Scene {
     if (time - this.lastSpawn > 19000 && planes.length < 7) { addPlane(Math.random() < .72 ? 'ARRIVAL' : 'DEPARTURE'); this.lastSpawn = time; }
     const dt = Math.min(delta / 16.67, 2);
     for (const p of [...planes]) {
+      // Keep the aircraft at its route-drawing anchor until the controller lifts
+      // their finger; this prevents the path origin drifting during a long swipe.
+      if (this.drawingPlaneId === p.id) continue;
       if (!p.route.length) {
         if (p.kind === 'ARRIVAL' && !p.landed && (p.status === 'INBOUND · HOLDING' || p.status === 'INBOUND · CONTINUE' || p.status === 'VECTORED · CONTINUE')) {
           const step = Math.max(0.10, p.speed) * p.speedMultiplier * dt * 0.52;
