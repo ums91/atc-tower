@@ -179,12 +179,20 @@ class TowerScene extends Phaser.Scene {
     for (const p of [...planes]) {
       if (!p.route.length) continue;
       const target = p.route[0], dx = target.x - p.x, dy = target.y - p.y, d = Math.hypot(dx, dy);
-      p.heading = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+      const targetHeading = Math.atan2(dy, dx);
+      const currentHeading = p.heading * Math.PI / 180;
+      // Rotate progressively toward the waypoint instead of snapping instantly.
+      const turnedHeading = Phaser.Math.Angle.RotateTo(currentHeading, targetHeading, 0.035 * dt);
+      p.heading = (turnedHeading * 180 / Math.PI + 360) % 360;
       const step = p.speed * p.speedMultiplier * dt;
-      if (d <= step + 3) {
+      if (d <= Math.max(step + 3, 7)) {
         p.x = target.x; p.y = target.y; p.route.shift();
         if (!p.route.length) this.completeLeg(p);
-      } else { p.x += dx / d * step; p.y += dy / d * step; }
+      } else {
+        // Move along the aircraft's current nose direction to create a natural curved intercept.
+        p.x += Math.cos(turnedHeading) * step;
+        p.y += Math.sin(turnedHeading) * step;
+      }
     }
     // Proximity warning: collision ends the session; close separation breaks the streak.
     let collision = false, warning = false;
