@@ -6,7 +6,7 @@ type Point = { x: number; y: number };
 type Plane = {
   id: string; callsign: string; kind: Kind; x: number; y: number;
   heading: number; speed: number; status: string; color: number;
-  route: Point[]; landed?: boolean; selected?: boolean; altitude: number; speedMultiplier: number;
+  route: Point[]; vector?: Point[]; vectorOrigin?: Point; landingLights?: boolean; landed?: boolean; selected?: boolean; altitude: number; speedMultiplier: number;
 };
 const W = 1000, H = 620;
 const runway = { x: 390, y: 205, w: 500, h: 72 };
@@ -30,6 +30,11 @@ function message(text: string) { el('message').textContent = text; }
 function selectedPlane() { return planes.find(p => p.id === selectedId); }
 function arrivalOnFinal(exceptId?: string) {
   return planes.some(p => p.id !== exceptId && p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND');
+}
+function setPlaneRoute(p: Plane, points: Point[]) {
+  p.route = points.map(pt => ({ x: pt.x, y: pt.y }));
+  p.vectorOrigin = { x: p.x, y: p.y };
+  p.vector = p.route.map(pt => ({ x: pt.x, y: pt.y }));
 }
 function papiReadout(p: Plane) {
   const d = Math.max(0, Math.hypot(p.x - (runway.x + 45), p.y - (runway.y + runway.h / 2)));
@@ -61,7 +66,7 @@ function updateHud(force = false) {
       '<div><small>SIM SPEED</small><b>' + p.speedMultiplier.toFixed(1) + '×</b></div>' +
       '<div><small>HEADING</small><b>' + Math.round(p.heading).toString().padStart(3, '0') + '°</b></div>' +
       '<div><small>ALTITUDE</small><b>' + (p.kind === 'ARRIVAL' && !p.landed ? Math.round(p.altitude / 100) * 100 + ' FT' : 'GROUND') + '</b></div>' +
-      (p.kind === 'ARRIVAL' && p.status === 'CLEARED TO LAND' ? '<div><small>APPROACH LIGHTS</small><b>' + papiReadout(p) + '</b></div>' : '') + '</div>' +
+      (p.kind === 'ARRIVAL' ? '<div><small>LANDING LIGHTS</small><b>' + (p.landingLights ? 'ON' : 'OFF') + '</b></div><div><small>PAPI</small><b>' + papiReadout(p) + '</b></div>' : '') + '</div>' +
       '<div class="speed-control"><div><label for="speed-control">AIRCRAFT SPEED</label><strong id="speed-value">' + p.speedMultiplier.toFixed(1) + '×</strong></div>' +
       '<input id="speed-control" type="range" min="0.5" max="2.5" step="0.1" value="' + p.speedMultiplier + '"></div>' +
       '<p class="selection-help">Drag from the aircraft to vector it. Adjust speed with the slider; use AUTO ROUTE for a standard approach or taxi clearance.</p>' +
@@ -92,14 +97,14 @@ function addPlane(kind: Kind) {
   if (kind === 'ARRIVAL') {
     p.status = 'INBOUND · HOLDING';
     const fromLeft = p.x < W / 2;
-    p.route = fromLeft
+    setPlaneRoute(p, fromLeft
       ? [{ x: 190, y: 120 + Math.random() * 90 }, { x: 285, y: runway.y + runway.h / 2 - 95 }]
-      : [{ x: 805, y: 500 - Math.random() * 90 }, { x: 700, y: runway.y + runway.h / 2 + 105 }];
+      : [{ x: 805, y: 500 - Math.random() * 90 }, { x: 700, y: runway.y + runway.h / 2 + 105 }]);
     p.heading = Math.atan2(p.route[0].y - p.y, p.route[0].x - p.x) * 180 / Math.PI;
   } else {
     p.status = 'TAXIING TO HOLD';
     p.speed = 0.48;
-    p.route = [{ x: 260, y: 360 }, { x: 345, y: 360 }];
+    setPlaneRoute(p, [{ x: 260, y: 360 }, { x: 345, y: 360 }]);
     p.heading = 0;
   }
   planes.push(p);
@@ -132,6 +137,7 @@ class TowerScene extends Phaser.Scene {
     this.scale.on('resize', () => this.draw());
     this.draw();
   }
+  worldPoint(pointer: Phaser.Input.Pointer): Point { const pt = this.cameras.main.getWorldPoint(pointer.x, pointer.y); return { x: pt.x, y: pt.y }; }
   zoomBy(amount: number) { this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom + amount, 0.8, 2.4)); }
   resetZoom() { this.cameras.main.setZoom(1); this.cameras.main.centerOn(W / 2, H / 2); }
   selectPlane(id: string) {
@@ -142,7 +148,7 @@ class TowerScene extends Phaser.Scene {
     const p = selectedPlane(); if (!p) return;
     if (p.kind === 'DEPARTURE' && arrivalOnFinal(p.id)) {
       if (p.status !== 'HOLDING SHORT' && p.status !== 'TAXIING TO HOLD') {
-        p.route = [{ x: 320, y: 360 }, { x: 345, y: 360 }];
+        setPlaneRoute(p, [{ x: 320, y: 360 }, { x: 345, y: 360 }]);
         p.status = 'TAXIING TO HOLD'; p.speed = .48;
       }
       message(p.callsign + ' holding short. Arrival on final — departure taxi clearance withheld.');
@@ -151,10 +157,10 @@ class TowerScene extends Phaser.Scene {
     if (runwayOwner && runwayOwner !== p.id) { message('Runway occupied by ' + runwayOwner + '. Hold position and wait for clearance.'); return; }
     runwayOwner = p.id;
     if (p.kind === 'ARRIVAL') {
-      p.route = [{ x: 300, y: runway.y + runway.h / 2 }, { x: runway.x + 45, y: runway.y + runway.h / 2 }];
+      setPlaneRoute(p, [{ x: 300, y: runway.y + runway.h / 2 }, { x: runway.x + 45, y: runway.y + runway.h / 2 }]);
       p.status = 'CLEARED TO LAND'; p.speed = Math.min(p.speed, .72);
     } else {
-      p.route = [{ x: 320, y: 360 }, { x: 430, y: 360 }, { x: 430, y: 300 }, { x: runway.x + 35, y: runway.y + runway.h / 2 }];
+      setPlaneRoute(p, [{ x: 320, y: 360 }, { x: 430, y: 360 }, { x: 430, y: 300 }, { x: runway.x + 35, y: runway.y + runway.h / 2 }]);
       p.status = 'TAXI TO RUNWAY'; p.speed = .9;
     }
     message(p.callsign + ' acknowledged. Route assigned. Maintain separation.'); updateHud(true); this.draw();
@@ -172,7 +178,7 @@ class TowerScene extends Phaser.Scene {
       this.pinchStartScroll = { x: this.cameras.main.scrollX, y: this.cameras.main.scrollY };
       this.drawing = null; this.drawingPlaneId = null; this.pressedPlane = null; this.drawingOffset = { x: 0, y: 0 }; return;
     }
-    const x = pointer.worldX, y = pointer.worldY;
+    const world = this.worldPoint(pointer), x = world.x, y = world.y;
     // Larger touch target that stays finger-sized at every zoom level.
     const hitRadius = pointer.wasTouch ? 42 / this.cameras.main.zoom : 30;
     const hit = [...planes].reverse().find(p => Math.hypot(p.x - x, p.y - y) < hitRadius);
@@ -211,8 +217,9 @@ class TowerScene extends Phaser.Scene {
       this.drawing = null; this.drawingPlaneId = null; this.pressedPlane = null; this.drawingOffset = { x: 0, y: 0 }; return;
     }
     if (!pointer.isDown) return;
-    const x = Phaser.Math.Clamp(pointer.worldX + this.drawingOffset.x, 20, W - 20);
-    const y = Phaser.Math.Clamp(pointer.worldY + this.drawingOffset.y, 20, H - 20);
+    const world = this.worldPoint(pointer);
+    const x = Phaser.Math.Clamp(world.x + this.drawingOffset.x, 20, W - 20);
+    const y = Phaser.Math.Clamp(world.y + this.drawingOffset.y, 20, H - 20);
     if (this.pressedPlane && this.pointerStart &&
         Math.hypot(x - this.pointerStart.x, y - this.pointerStart.y) > 4) {
       const p = this.pressedPlane;
@@ -227,7 +234,7 @@ class TowerScene extends Phaser.Scene {
     const distance = Math.hypot(x - last.x, y - last.y);
     const spacing = 3;
     if (distance >= spacing) {
-      const steps = Math.min(30, Math.floor(distance / spacing));
+      const steps = Math.ceil(distance / spacing);
       for (let i = 1; i <= steps; i++) {
         this.drawing.push({ x: last.x + (x - last.x) * i / steps, y: last.y + (y - last.y) * i / steps });
       }
@@ -255,7 +262,8 @@ class TowerScene extends Phaser.Scene {
     this.drawingPlaneId = null;
     this.drawingOffset = { x: 0, y: 0 };
     if (!p) return;
-    const end = { x: Phaser.Math.Clamp(pointer.worldX + offset.x, 20, W - 20), y: Phaser.Math.Clamp(pointer.worldY + offset.y, 20, H - 20) };
+    const worldEnd = this.worldPoint(pointer);
+    const end = { x: Phaser.Math.Clamp(worldEnd.x + offset.x, 20, W - 20), y: Phaser.Math.Clamp(worldEnd.y + offset.y, 20, H - 20) };
     if (Math.hypot(end.x - route[route.length - 1].x, end.y - route[route.length - 1].y) > 1.5) route.push(end);
     if (route.length < 2) { this.draw(); return; }
     const reachesRunway = this.isRunway(end);
@@ -271,7 +279,7 @@ class TowerScene extends Phaser.Scene {
     }
     // A fresh hand-drawn path is a complete replacement, never an extension of the old route.
     if (runwayOwner === p.id && !reachesRunway) runwayOwner = null;
-    p.route = route.slice(1);
+    setPlaneRoute(p, route.slice(1));
     if (reachesRunway) {
       runwayOwner = p.id;
       p.status = p.kind === 'ARRIVAL' ? 'CLEARED TO LAND' : 'TAXI TO RUNWAY';
@@ -294,6 +302,26 @@ class TowerScene extends Phaser.Scene {
       // Keep the aircraft at its route-drawing anchor until the controller lifts
       // their finger; this prevents the path origin drifting during a long swipe.
       if (this.drawingPlaneId === p.id) continue;
+      // Automatic final capture: an arrival aligned with the runway, on the correct
+      // heading and within 250 map units gets landing lights and a straight-in approach.
+      if (p.kind === 'ARRIVAL' && !p.landed && p.status !== 'CLEARED TO LAND') {
+        const centreY = runway.y + runway.h / 2;
+        const fromWest = p.x < runway.x + runway.w / 2;
+        const thresholdX = fromWest ? runway.x + 45 : runway.x + runway.w - 45;
+        const direction = fromWest ? 0 : 180;
+        const headingError = Math.abs((((p.heading - direction) + 540) % 360) - 180);
+        const alongTrack = fromWest ? thresholdX - p.x : p.x - thresholdX;
+        const aligned = Math.abs(p.y - centreY) <= 22 && headingError <= 14 && alongTrack >= 0 && alongTrack <= 250;
+        if (aligned) p.landingLights = true;
+        if (aligned && !runwayOwner && !arrivalOnFinal(p.id)) {
+          runwayOwner = p.id;
+          p.status = 'CLEARED TO LAND';
+          p.speed = Math.min(p.speed, .58);
+          setPlaneRoute(p, [{ x: thresholdX, y: centreY }]);
+          message(p.callsign + ' aligned with runway. Landing lights ON — automatic final approach cleared.');
+          updateHud(true);
+        }
+      }
       if (!p.route.length) {
         if (p.kind === 'ARRIVAL' && !p.landed && (p.status === 'INBOUND · HOLDING' || p.status === 'INBOUND · CONTINUE' || p.status === 'VECTORED · CONTINUE')) {
           const step = Math.max(0.10, p.speed) * p.speedMultiplier * dt * 0.52;
@@ -364,7 +392,7 @@ class TowerScene extends Phaser.Scene {
     if (!departure) return;
     runwayOwner = departure.id;
     departure.status = 'TAXI TO RUNWAY'; departure.speed = .9;
-    departure.route = [{ x: 320, y: 360 }, { x: 430, y: 360 }, { x: 430, y: 300 }, { x: runway.x + 35, y: runway.y + runway.h / 2 }];
+    setPlaneRoute(departure, [{ x: 320, y: 360 }, { x: 430, y: 360 }, { x: 430, y: 300 }, { x: runway.x + 35, y: runway.y + runway.h / 2 }]);
     message(departure.callsign + ' runway clear. Taxiing for departure.');
     updateHud(true);
   }
@@ -378,11 +406,11 @@ class TowerScene extends Phaser.Scene {
       message(p.callsign + ' reached the taxi vector endpoint. Awaiting runway availability.');
       updateHud(true);
     } else if (p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND') {
-      p.landed = true; p.status = 'LANDED · TAXIING'; p.speed = Math.min(p.speed, .48);
+      p.landed = true; p.landingLights = false; p.status = 'LANDED · TAXIING'; p.speed = Math.min(p.speed, .48);
       // Vacate the runway, follow the apron taxi lane, then enter a free-looking stand bay.
       const standIndex = (Number(p.id.replace('AT', '')) - 1) % 4;
       const standX = 110 + standIndex * 52;
-      p.route = [{ x: 430, y: 360 }, { x: 350, y: 360 }, { x: 315, y: 380 }, { x: standX, y: 380 }];
+      setPlaneRoute(p, [{ x: 430, y: 360 }, { x: 350, y: 360 }, { x: 315, y: 380 }, { x: standX, y: 380 }]);
       score += 150; safe++; streak++; message(p.callsign + ' landed safely. Vacating runway and taxiing to stand ' + (standIndex + 1) + '.');
     } else if (p.kind === 'ARRIVAL' && !p.landed && (p.status === 'INBOUND · HOLDING' || p.status === 'INBOUND')) {
       p.status = 'INBOUND · CONTINUE'; p.speed = .72; p.route = [];
@@ -392,7 +420,7 @@ class TowerScene extends Phaser.Scene {
       message(p.callsign + ' parked at its assigned terminal stand. Arrival complete.');
     } else if (p.status === 'TAXI TO RUNWAY') {
       p.status = 'TAKEOFF ROLL'; p.speed = 3.0;
-      p.route = [{ x: runway.x + runway.w - 20, y: runway.y + runway.h / 2 }];
+      setPlaneRoute(p, [{ x: runway.x + runway.w - 20, y: runway.y + runway.h / 2 }]);
       message(p.callsign + ' lined up and cleared for takeoff.');
     } else if (p.status === 'TAXIING TO HOLD') {
       p.status = 'HOLDING SHORT'; p.speed = 0;
@@ -486,7 +514,11 @@ class TowerScene extends Phaser.Scene {
       }
     }
     for (const p of planes) {
-      if (p.route.length) {
+      if (p.vector?.length && p.vectorOrigin) {
+        g.lineStyle(p.selected ? 3 : 2, p.color, p.selected ? .9 : .42);
+        let from = { x: p.vectorOrigin.x, y: p.vectorOrigin.y };
+        for (const pt of p.vector) { g.lineBetween(from.x, from.y, pt.x, pt.y); from = pt; }
+      } else if (p.route.length) {
         g.lineStyle(2, p.color, .6); let from = { x: p.x, y: p.y };
         for (const pt of p.route) { g.lineBetween(from.x, from.y, pt.x, pt.y); from = pt; }
       }
@@ -501,6 +533,13 @@ class TowerScene extends Phaser.Scene {
       const stripeStart = new Phaser.Geom.Point(p.x - 7 * ca, p.y - 7 * sa);
       const stripeEnd = new Phaser.Geom.Point(p.x + 11 * ca, p.y + 11 * sa);
       g.lineStyle(3, p.color, 1); g.lineBetween(stripeStart.x, stripeStart.y, stripeEnd.x, stripeEnd.y);
+      if (p.landingLights && p.kind === 'ARRIVAL' && !p.landed) {
+        const fx = Math.cos(a), fy = Math.sin(a), px = -fy, py = fx;
+        g.lineStyle(3, 0xfff5c9, .95);
+        g.lineBetween(p.x + fx * 13 + px * 3, p.y + fy * 13 + py * 3, p.x + fx * 52 + px * 10, p.y + fy * 52 + py * 10);
+        g.lineBetween(p.x + fx * 13 - px * 3, p.y + fy * 13 - py * 3, p.x + fx * 52 - px * 10, p.y + fy * 52 - py * 10);
+        g.fillStyle(0xfff5c9, .95); g.fillCircle(p.x + fx * 13 + px * 3, p.y + fy * 13 + py * 3, 2.5); g.fillCircle(p.x + fx * 13 - px * 3, p.y + fy * 13 - py * 3, 2.5);
+      }
     }
     if (this.drawing) { g.lineStyle(3, 0xffe28a, .9); for (let i = 1; i < this.drawing.length; i++) g.lineBetween(this.drawing[i - 1].x, this.drawing[i - 1].y, this.drawing[i].x, this.drawing[i].y); }
     // Labels are recreated only when the map is redrawn.
