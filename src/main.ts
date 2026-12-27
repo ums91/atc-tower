@@ -351,6 +351,9 @@ const config: Phaser.Types.Core.GameConfig = {
   render: { antialias: true }, scene: [TowerScene]
 };
 new Phaser.Game(config);
+el('zoom-in').addEventListener('click', () => sceneRef.zoomBy(0.15));
+el('zoom-out').addEventListener('click', () => sceneRef.zoomBy(-0.15));
+el('zoom-reset').addEventListener('click', () => sceneRef.resetZoom());
 el('spawn-btn').addEventListener('click', () => addPlane(Math.random() < .65 ? 'ARRIVAL' : 'DEPARTURE'));
 el('pause-btn').addEventListener('click', () => {
   paused = !paused; el('pause-btn').textContent = paused ? '▶ RESUME' : 'Ⅱ PAUSE';
