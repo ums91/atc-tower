@@ -38,7 +38,7 @@ function updateHud(force = false) {
   if (document.activeElement?.id !== 'speed-control') el('selection').innerHTML = p
     ? '<div class="flight-id"><strong>' + p.callsign + '</strong><span class="type-chip">' + p.kind + '</span></div>' +
       '<div class="detail-grid"><div><small>FLIGHT STATUS</small><b>' + p.status + '</b></div>' +
-      '<div><small>GROUND SPEED</small><b>' + Math.round(p.speed * p.speedMultiplier * 18) + ' KT</b></div>' +
+      '<div><small>SIM SPEED</small><b>' + p.speedMultiplier.toFixed(1) + '×</b></div>' +
       '<div><small>HEADING</small><b>' + Math.round(p.heading).toString().padStart(3, '0') + '°</b></div>' +
       '<div><small>ALTITUDE</small><b>' + (p.kind === 'ARRIVAL' && !p.landed ? p.altitude + ' FT' : 'GROUND') + '</b></div></div>' +
       '<div class="speed-control"><div><label for="speed-control">AIRCRAFT SPEED</label><strong id="speed-value">' + p.speedMultiplier.toFixed(1) + '×</strong></div>' +
@@ -48,12 +48,13 @@ function updateHud(force = false) {
     : '<div class="empty-selection">Select an aircraft on the map or in the traffic list to issue instructions.</div>';
   document.getElementById('auto-route')?.addEventListener('click', () => sceneRef.autoRoute());
   const speedInput = document.getElementById('speed-control') as HTMLInputElement | null;
-  speedInput?.addEventListener('input', () => {
+  if (speedInput && speedInput.dataset.bound !== 'true') speedInput.addEventListener('input', () => {
     const selected = selectedPlane(); if (!selected) return;
     selected.speedMultiplier = Number(speedInput.value);
     const output = document.getElementById('speed-value');
     if (output) output.textContent = selected.speedMultiplier.toFixed(1) + '×';
   });
+  if (speedInput) speedInput.dataset.bound = 'true';
 }
 
 function addPlane(kind: Kind) {
