@@ -251,12 +251,11 @@ class TowerScene extends Phaser.Scene {
       runwayOwner = p.id;
       p.status = p.kind === 'ARRIVAL' ? 'CLEARED TO LAND' : 'TAXI TO RUNWAY';
       p.speed = p.kind === 'ARRIVAL' ? 1.2 : .9;
-    } else if (p.kind === 'ARRIVAL') {
-      p.status = 'HOLDING · INBOUND';
-      p.speed = .72;
     } else {
+      // A manually drawn route is authoritative: do not hand control back to
+      // the automatic arrival racetrack when this vector reaches its endpoint.
       p.status = 'VECTORED · HOLD';
-      p.speed = .48;
+      p.speed = p.kind === 'ARRIVAL' ? .72 : .48;
     }
     message(p.callsign + ' new path accepted. Previous route discarded; following the new vector only.');
     updateHud(true); this.draw();
@@ -310,7 +309,11 @@ class TowerScene extends Phaser.Scene {
     updateHud(); this.draw();
   }
   completeLeg(p: Plane) {
-    if (p.kind === 'ARRIVAL' && !p.landed && p.status !== 'CLEARED TO LAND' && p.status !== 'HOLDING · INBOUND') {
+    if (p.status === 'VECTORED · HOLD') {
+      p.status = 'HOLDING AT VECTOR'; p.speed = 0; p.route = [];
+      message(p.callsign + ' reached your vector endpoint and is holding position. Draw the next route when ready.');
+      updateHud(true);
+    } else if (p.kind === 'ARRIVAL' && !p.landed && p.status !== 'CLEARED TO LAND' && p.status !== 'HOLDING · INBOUND') {
       // Un-cleared arrivals enter a continuous racetrack hold until sequenced for approach.
       p.status = 'HOLDING · INBOUND'; p.speed = .72; p.route = holdingRoute(p);
       message(p.callsign + ' established in the holding pattern. Arrival sequence ' + arrivalQueue().findIndex(a => a.id === p.id) + 1 + '. Await landing clearance.');
