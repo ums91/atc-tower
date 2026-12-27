@@ -256,7 +256,7 @@ class TowerScene extends Phaser.Scene {
     const dt = Math.min(delta / 16.67, 2);
     for (const p of [...planes]) {
       if (!p.route.length) {
-        if (p.kind === 'ARRIVAL' && !p.landed && (p.status === 'INBOUND · HOLDING' || p.status === 'VECTORED · CONTINUE')) {
+        if (p.kind === 'ARRIVAL' && !p.landed && (p.status === 'INBOUND · HOLDING' || p.status === 'INBOUND · CONTINUE' || p.status === 'VECTORED · CONTINUE')) {
           const step = Math.max(0.10, p.speed) * p.speedMultiplier * dt * 0.52;
           const heading = p.heading * Math.PI / 180;
           p.x += Math.cos(heading) * step;
