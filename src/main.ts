@@ -16,6 +16,7 @@ let score = 0, streak = 0, safe = 0, paused = false, gameOver = false;
 let selectedId: string | null = null, nextId = 1, sceneRef: TowerScene, runwayOwner: string | null = null;
 let lastHud = 0;
 let incident: { callsigns: string[]; x: number; y: number } | null = null;
+let conflictPair: [string, string] | null = null;
 function showIncident(a: Plane, b: Plane) {
   incident = { callsigns: [a.callsign, b.callsign], x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   const overlay = el('incident-overlay');
@@ -43,7 +44,7 @@ function updateHud(force = false) {
   el('traffic-count').textContent = String(planes.length).padStart(2, '0') + ' ACTIVE';
   const list = el('traffic-list');
   list.innerHTML = planes.length ? planes.map(p =>
-    '<button class="traffic-row ' + (p.id === selectedId ? 'active' : '') + '" data-id="' + p.id + '">' +
+    '<button class="traffic-row ' + (p.id === selectedId ? 'active ' : '') + (conflictPair?.includes(p.id) ? 'conflict' : '') + '" data-id="' + p.id + '">' +
     '<span class="plane-mini">' + (p.kind === 'ARRIVAL' ? '↘' : '↗') + '</span><span><b>' +
     p.callsign + '</b><small>' + p.kind + ' · ' + p.status + '</small></span><i class="traffic-arrow">›</i></button>'
   ).join('') : '<div class="empty-selection">No active traffic. Inject an arrival or departure to begin.</div>';
@@ -278,17 +279,20 @@ class TowerScene extends Phaser.Scene {
       }
     }
     // Proximity warning: collision ends the session; close separation breaks the streak.
-    let collisionPair: [Plane, Plane] | null = null, warning = false;
+    let collisionPair: [Plane, Plane] | null = null, nearestPair: [Plane, Plane] | null = null, nearestDistance = Infinity;
     for (let i = 0; i < planes.length; i++) for (let j = i + 1; j < planes.length; j++) {
       const d = Math.hypot(planes[i].x - planes[j].x, planes[i].y - planes[j].y);
       if (d < 17 && !collisionPair) collisionPair = [planes[i], planes[j]];
-      else if (d < 34) warning = true;
+      if (d < nearestDistance) { nearestDistance = d; nearestPair = [planes[i], planes[j]]; }
     }
+    conflictPair = nearestPair && nearestDistance < 34 ? [nearestPair[0].id, nearestPair[1].id] : null;
     if (collisionPair) {
       gameOver = true; streak = 0; showIncident(collisionPair[0], collisionPair[1]);
       message('COLLISION DETECTED — ' + collisionPair[0].callsign + ' / ' + collisionPair[1].callsign + '. Simulation stopped.');
+    } else if (conflictPair && nearestPair) {
+      streak = 0;
+      message('⚠ LOSS OF SEPARATION — ' + nearestPair[0].callsign + ' / ' + nearestPair[1].callsign + ' · ' + Math.round(nearestDistance) + ' m. Select an aircraft and redirect.');
     }
-    else if (warning) { streak = 0; message('⚠ LOSS OF SEPARATION WARNING — redirect traffic immediately.'); }
     updateHud(); this.draw();
   }
   completeLeg(p: Plane) {
@@ -387,6 +391,13 @@ class TowerScene extends Phaser.Scene {
     }
     // Radar rings and route lines
     g.lineStyle(1, 0x75b8a5, .22); g.strokeCircle(505, 240, 125); g.strokeCircle(505, 240, 210);
+    if (conflictPair) {
+      const a = planes.find(p => p.id === conflictPair![0]), b = planes.find(p => p.id === conflictPair![1]);
+      if (a && b) {
+        g.lineStyle(2, 0xff4b45, .9); g.lineBetween(a.x, a.y, b.x, b.y);
+        for (const p of [a, b]) { g.lineStyle(3, 0xff514a, .95); g.strokeCircle(p.x, p.y, 27); g.lineStyle(1, 0xff514a, .45); g.strokeCircle(p.x, p.y, 35); }
+      }
+    }
     for (const p of planes) {
       if (p.route.length) {
         g.lineStyle(2, p.color, .6); let from = { x: p.x, y: p.y };
@@ -431,7 +442,7 @@ el('pause-btn').addEventListener('click', () => {
   message(paused ? 'Simulation paused.' : 'Simulation resumed.');
 });
 function restartSimulation() {
-  planes.splice(0, planes.length); selectedId = null; runwayOwner = null; incident = null;
+  planes.splice(0, planes.length); selectedId = null; runwayOwner = null; incident = null; conflictPair = null;
   score = 0; streak = 0; safe = 0; nextId = 1; paused = false; gameOver = false;
   el('pause-btn').textContent = 'Ⅱ PAUSE'; el('tower-status').textContent = 'OPERATIONAL';
   const overlay = el('incident-overlay'); overlay.classList.remove('visible'); overlay.setAttribute('aria-hidden', 'true');
