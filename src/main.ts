@@ -6,7 +6,7 @@ type Point = { x: number; y: number };
 type Plane = {
   id: string; callsign: string; kind: Kind; x: number; y: number;
   heading: number; speed: number; status: string; color: number;
-  route: Point[]; vector?: Point[]; vectorOrigin?: Point; landingLights?: boolean; landed?: boolean; selected?: boolean; altitude: number; speedMultiplier: number;
+  route: Point[]; vector?: Point[]; vectorOrigin?: Point; landingLights?: boolean; landed?: boolean; selected?: boolean; taxiHold?: boolean; statusBeforeTaxiHold?: string; altitude: number; speedMultiplier: number;
 };
 const W = 1000, H = 620;
 const runway = { x: 390, y: 205, w: 500, h: 72 };
@@ -302,6 +302,17 @@ class TowerScene extends Phaser.Scene {
       // Keep the aircraft at its route-drawing anchor until the controller lifts
       // their finger; this prevents the path origin drifting during a long swipe.
       if (this.drawingPlaneId === p.id) continue;
+      // Ground traffic uses right-of-way: the earlier callsign keeps moving while
+      // following taxi traffic stops at a safe separation and resumes when clear.
+      const isTaxiingGround = (q: Plane) => (q.landed && q.status !== 'PARKED') || q.status === 'TAXI TO RUNWAY' || q.status === 'TAXIING TO HOLD' || q.taxiHold === true;
+      if (isTaxiingGround(p) && p.route.length) {
+        const yieldingTo = planes.find(q => q.id !== p.id && q.id < p.id && q.route.length > 0 && isTaxiingGround(q) && Math.hypot(q.x - p.x, q.y - p.y) < 34);
+        if (yieldingTo) {
+          if (!p.taxiHold) { p.statusBeforeTaxiHold = p.status; p.taxiHold = true; p.status = 'HOLDING FOR TAXI TRAFFIC'; }
+          continue;
+        }
+        if (p.taxiHold) { p.taxiHold = false; p.status = p.statusBeforeTaxiHold || (p.landed ? 'LANDED · TAXIING' : 'TAXI TO RUNWAY'); p.statusBeforeTaxiHold = undefined; }
+      }
       // Automatic final capture: an arrival aligned with the runway, on the correct
       // heading and within 250 map units gets landing lights and a straight-in approach.
       if (p.kind === 'ARRIVAL' && !p.landed) {
@@ -406,8 +417,8 @@ class TowerScene extends Phaser.Scene {
       message(p.callsign + ' reached the taxi vector endpoint. Awaiting runway availability.');
       updateHud(true);
     } else if (p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND') {
-      p.landed = true; p.landingLights = false; p.status = 'LANDED · TAXIING'; p.speed = Math.min(p.speed, .48);
-      // Vacate the runway, follow the apron taxi lane, then enter a free-looking stand bay.
+      p.landed = true; p.landingLights = false; p.color = 0x42df79; p.status = 'LANDED · TAXIING'; p.speed = Math.min(p.speed, .48);
+      // Follow the marked runway exit and west apron taxiway to an assigned stand.
       const standIndex = (Number(p.id.replace('AT', '')) - 1) % 4;
       const standX = 110 + standIndex * 52;
       setPlaneRoute(p, [{ x: 430, y: 360 }, { x: 350, y: 360 }, { x: 315, y: 380 }, { x: standX, y: 380 }]);
@@ -482,6 +493,11 @@ class TowerScene extends Phaser.Scene {
     g.fillStyle(0x9caa9f, 1); g.fillRoundedRect(70, 405, 250, 105, 8);
     g.fillStyle(0x31464b, 1); g.fillRoundedRect(78, 413, 234, 89, 5);
     for (let i = 0; i < 4; i++) { g.fillStyle(0x8db3b0, .65); g.fillRect(90 + i * 52, 424, 34, 24); g.lineStyle(1, 0xc1b88d, .7); g.lineBetween(110 + i * 52, 360, 110 + i * 52, 400); }
+    // Additional marked taxiway network: west apron spine, stand spurs and east service apron.
+    const taxiLinks = [[430,286,430,360],[430,360,350,360],[350,360,315,380],[315,380,110,380],[110,360,110,400],[162,360,162,400],[214,360,214,400],[266,360,266,400],[315,380,315,405],[610,286,610,340],[610,340,760,340],[760,340,760,390],[610,340,680,340],[680,340,680,390],[680,390,850,390],[760,390,760,430],[680,390,680,430]];
+    for (const [x1,y1,x2,y2] of taxiLinks) { g.lineStyle(27,0xa4ada2,1); g.lineBetween(x1,y1,x2,y2); g.lineStyle(19,0x46535a,1); g.lineBetween(x1,y1,x2,y2); g.lineStyle(2,0xe8dca8,.95); g.lineBetween(x1,y1,x2,y2); }
+    // Hold-short bars at runway access points.
+    g.lineStyle(3,0xf5e9c8,.95); g.lineBetween(416,300,444,300); g.lineBetween(596,300,624,300);
     // Extended runway centreline and simplified final-approach guidance.
     g.lineStyle(2, 0x91c8bd, .48);
     for (let x = 185; x < runway.x - 10; x += 18) g.lineBetween(x, runway.y + runway.h / 2, x + 9, runway.y + runway.h / 2);
