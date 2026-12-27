@@ -139,7 +139,7 @@ class TowerScene extends Phaser.Scene {
     runwayOwner = p.id;
     if (p.kind === 'ARRIVAL') {
       p.route = [{ x: 300, y: runway.y + runway.h / 2 }, { x: runway.x + 45, y: runway.y + runway.h / 2 }];
-      p.status = 'CLEARED TO LAND'; p.speed = 1.25;
+      p.status = 'CLEARED TO LAND'; p.speed = Math.min(p.speed, .72);
     } else {
       p.route = [{ x: 320, y: 360 }, { x: 430, y: 360 }, { x: 430, y: 300 }, { x: runway.x + 35, y: runway.y + runway.h / 2 }];
       p.status = 'TAXI TO RUNWAY'; p.speed = .9;
@@ -251,7 +251,7 @@ class TowerScene extends Phaser.Scene {
     if (reachesRunway) {
       runwayOwner = p.id;
       p.status = p.kind === 'ARRIVAL' ? 'CLEARED TO LAND' : 'TAXI TO RUNWAY';
-      p.speed = p.kind === 'ARRIVAL' ? 1.2 : .9;
+      if (p.kind === 'ARRIVAL') p.speed = Math.min(p.speed, .72); else p.speed = Math.min(p.speed, .9);
     } else {
       // A manually drawn route is authoritative: do not hand control back to
       // the automatic arrival racetrack when this vector reaches its endpoint.
@@ -346,15 +346,18 @@ class TowerScene extends Phaser.Scene {
       message(p.callsign + ' reached the taxi vector endpoint. Awaiting runway availability.');
       updateHud(true);
     } else if (p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND') {
-      p.landed = true; runwayOwner = null; p.status = 'LANDED · TAXIING'; p.speed = .7;
-      p.route = [{ x: 430, y: 360 }, { x: 260, y: 360 }, { x: 220, y: 425 }];
-      score += 150; safe++; streak++; message(p.callsign + ' landed safely. Taxiing to stand.');
+      p.landed = true; runwayOwner = null; p.status = 'LANDED · TAXIING'; p.speed = Math.min(p.speed, .48);
+      // Vacate the runway, follow the apron taxi lane, then enter a free-looking stand bay.
+      const standIndex = (Number(p.id.replace('AT', '')) - 1) % 4;
+      const standX = 110 + standIndex * 52;
+      p.route = [{ x: 430, y: 360 }, { x: 350, y: 360 }, { x: 315, y: 380 }, { x: standX, y: 380 }];
+      score += 150; safe++; streak++; message(p.callsign + ' landed safely. Vacating runway and taxiing to stand ' + (standIndex + 1) + '.');
     } else if (p.kind === 'ARRIVAL' && !p.landed && (p.status === 'INBOUND · HOLDING' || p.status === 'INBOUND')) {
       p.status = 'INBOUND · CONTINUE'; p.speed = .72; p.route = [];
       message(p.callsign + ' continuing straight on present heading.');
     } else if (p.kind === 'ARRIVAL' && p.landed) {
-      message(p.callsign + ' parked at terminal. Arrival complete.');
-      planes.splice(planes.indexOf(p), 1); if (selectedId === p.id) selectedId = null;
+      p.status = 'PARKED'; p.speed = 0; p.route = [];
+      message(p.callsign + ' parked at its assigned terminal stand. Arrival complete.');
     } else if (p.status === 'TAXI TO RUNWAY') {
       p.status = 'TAKEOFF ROLL'; p.speed = 3.0;
       p.route = [{ x: runway.x + runway.w - 20, y: runway.y + runway.h / 2 }];
