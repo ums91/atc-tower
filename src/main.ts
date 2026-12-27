@@ -55,8 +55,7 @@ function updateHud(force = false) {
     return '<button class="traffic-row ' + (p.id === selectedId ? 'active ' : '') + (conflictPair?.includes(p.id) ? 'conflict' : '') + '" data-id="' + p.id + '">' +
     '<span class="plane-mini">' + (p.kind === 'ARRIVAL' ? '↘' : '↗') + '</span><span><b>' +
     p.callsign + '</b><small>' + (seq ? 'ARRIVAL · SEQ ' + String(seq).padStart(2, '0') + ' · ' : '') + p.status + '</small></span><i class="traffic-arrow">›</i></button>';
-  }).join('')
-  ).join('') : '<div class="empty-selection">No active traffic. Inject an arrival or departure to begin.</div>';
+  }).join('') : '<div class="empty-selection">No active traffic. Inject an arrival or departure to begin.</div>';
   list.querySelectorAll<HTMLButtonElement>('[data-id]').forEach(b =>
     b.addEventListener('click', () => sceneRef.selectPlane(b.dataset.id!)));
   const p = selectedPlane();
@@ -305,10 +304,10 @@ class TowerScene extends Phaser.Scene {
     updateHud(); this.draw();
   }
   completeLeg(p: Plane) {
-    if (p.kind === 'ARRIVAL' && !p.landed && p.status !== 'CLEARED TO LAND') {
+    if (p.kind === 'ARRIVAL' && !p.landed && p.status !== 'CLEARED TO LAND' && p.status !== 'HOLDING · INBOUND') {
       // Un-cleared arrivals enter a continuous racetrack hold until sequenced for approach.
       p.status = 'HOLDING · INBOUND'; p.speed = .72; p.route = holdingRoute(p);
-      message(p.callsign + ' established in the holding pattern. Arrival sequence ' + arrivalQueue().findIndex(a => a.id === p.id + 1) + '. Await landing clearance.');
+      message(p.callsign + ' established in the holding pattern. Arrival sequence ' + arrivalQueue().findIndex(a => a.id === p.id) + 1 + '. Await landing clearance.');
       updateHud(true);
     } else if (p.kind === 'ARRIVAL' && !p.landed) {
       p.landed = true; runwayOwner = null; p.status = 'LANDED · TAXIING'; p.speed = .7;
