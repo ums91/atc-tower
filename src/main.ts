@@ -6,7 +6,7 @@ type Point = { x: number; y: number };
 type Plane = {
   id: string; callsign: string; kind: Kind; x: number; y: number;
   heading: number; speed: number; status: string; color: number;
-  route: Point[]; vector?: Point[]; vectorOrigin?: Point; landingLights?: boolean; landed?: boolean; selected?: boolean; taxiHold?: boolean; statusBeforeTaxiHold?: string; altitude: number; speedMultiplier: number; stand?: number; noCapture?: boolean; type: string; pad?: number;
+  route: Point[]; vector?: Point[]; vectorOrigin?: Point; landingLights?: boolean; landed?: boolean; selected?: boolean; taxiHold?: boolean; statusBeforeTaxiHold?: string; altitude: number; speedMultiplier: number; stand?: number; noCapture?: boolean; type: string; pad?: number; hold?: { x: number; y: number; a: number }; level?: number;
 };
 const W = 1000, H = 620;
 const runway = { x: 390, y: 205, w: 500, h: 72 };
@@ -14,6 +14,39 @@ const planes: Plane[] = [];
 const el = (id: string) => document.getElementById(id)!;
 let score = 0, streak = 0, safe = 0, paused = false, gameOver = false;
 let selectedId: string | null = null, nextId = 1, sceneRef: TowerScene, runwayOwner: string | null = null;
+let queue: string[] = []; // landing sequence: index 0 is Seq 1
+const seqOf = (p: Plane) => queue.indexOf(p.id) + 1;
+const seqTag = (p: Plane) => seqOf(p) ? ' · SEQ ' + seqOf(p) : '';
+const fl = (ft: number) => 'FL' + String(Math.round(ft / 100)).padStart(3, '0');
+const cy = runway.y + runway.h / 2;
+const threshold = (west: boolean): Point => ({ x: west ? runway.x + 45 : runway.x + runway.w - 45, y: cy });
+const approachFix = (west: boolean): Point => ({ x: west ? runway.x - 155 : runway.x + runway.w + 85, y: cy });
+function orbit(p: Plane) {
+  const h = p.heading * Math.PI / 180, x = p.x - Math.sin(h) * 30, y = p.y + Math.cos(h) * 30;
+  p.hold = { x, y, a: Math.atan2(p.y - y, p.x - x) }; p.route = [];
+}
+function sequence(p: Plane, west: boolean, lead: Point[] = []) {
+  if (!queue.includes(p.id)) queue.push(p.id);
+  if (runwayOwner === p.id) runwayOwner = null;
+  p.hold = undefined; p.level = undefined; p.status = 'SEQUENCED'; p.speed = .6;
+  setPlaneRoute(p, [...lead, approachFix(west)]);
+  message(p.callsign + ' number ' + seqOf(p) + ' for landing. Joining the approach fix.');
+}
+function leaveSequence(p: Plane) {
+  queue = queue.filter(id => id !== p.id);
+  if (runwayOwner === p.id) runwayOwner = null;
+  p.hold = undefined; p.landingLights = false; p.noCapture = true;
+}
+function runSequence() {
+  queue = queue.filter(id => planes.some(p => p.id === id && !p.landed && (p.status === 'SEQUENCED' || p.status === 'CLEARED TO LAND')));
+  const p = planes.find(q => q.id === queue[0]);
+  if (p && p.status === 'SEQUENCED' && !p.route.length && (!runwayOwner || runwayOwner === p.id)) {
+    const west = p.x < runway.x + runway.w / 2;
+    runwayOwner = p.id; p.hold = undefined; p.status = 'CLEARED TO LAND'; p.landingLights = true; p.speed = .5;
+    setPlaneRoute(p, [approachFix(west), threshold(west)]);
+    message(p.callsign + ' Seq 1, cleared to land.');
+  }
+}
 let lastHud = 0;
 let best = 0; try { best = Number(localStorage.getItem('atc-best')) || 0; } catch {}
 const level = () => 1 + Math.floor(safe / 4);
@@ -32,7 +65,16 @@ function award(points: number) {
 }
 function setHtml(node: HTMLElement, html: string) {
   if (node.dataset.html === html) return false;
-  node.dataset.html = html; node.innerHTML = html; return true;
+  node.dataset.html = html;
+  // If only the readouts changed, update them in place so buttons are never swapped out mid-tap.
+  const key = html.replace(/<b>[^<]*<\/b>/g, '<b></b>');
+  if (node.dataset.key === key) {
+    const fresh = document.createElement('template'); fresh.innerHTML = html;
+    const values = fresh.content.querySelectorAll('b');
+    node.querySelectorAll('b').forEach((b, i) => { b.textContent = values[i]?.textContent ?? ''; });
+    return false;
+  }
+  node.dataset.key = key; node.innerHTML = html; return true;
 }
 let incident: { callsigns: string[]; x: number; y: number } | null = null;
 let conflictPair: [string, string] | null = null;
@@ -74,7 +116,7 @@ function updateHud(force = false) {
   const listHtml = activePlanes.length ? activePlanes.map(p => {
     return '<button class="traffic-row ' + (p.id === selectedId ? 'active ' : '') + (conflictPair?.includes(p.id) ? 'conflict' : '') + '" data-id="' + p.id + '">' +
     '<span class="plane-mini">' + (p.kind === 'ARRIVAL' ? '↘' : '↗') + '</span><span><b>' +
-    p.callsign + '</b><small>' + p.status + '</small></span><i class="traffic-arrow">›</i></button>';
+    p.callsign + '</b><small>' + p.status + seqTag(p) + '</small></span><i class="traffic-arrow">›</i></button>';
   }).join('') : '<div class="empty-selection">No active traffic. Inject an arrival or departure to begin.</div>';
   if (setHtml(list, listHtml)) list.querySelectorAll<HTMLButtonElement>('[data-id]').forEach(b =>
     b.addEventListener('click', () => sceneRef.selectPlane(b.dataset.id!)));
@@ -83,19 +125,35 @@ function updateHud(force = false) {
   const active = document.activeElement as HTMLElement | null;
   const selectionHtml = p
     ? '<div class="flight-id"><strong>' + p.callsign + '</strong><span class="type-chip">' + p.type + ' · ' + p.kind + '</span></div>' +
-      '<div class="detail-grid"><div><small>FLIGHT STATUS</small><b>' + p.status + '</b></div>' +
+      '<div class="detail-grid"><div><small>FLIGHT STATUS</small><b>' + p.status + seqTag(p) + '</b></div>' +
       '<div><small>SIM SPEED</small><b>' + p.speedMultiplier.toFixed(1) + '×</b></div>' +
       '<div><small>HEADING</small><b>' + Math.round(p.heading).toString().padStart(3, '0') + '°</b></div>' +
-      '<div><small>ALTITUDE</small><b>' + (p.kind === 'ARRIVAL' && !p.landed ? Math.round(p.altitude / 100) * 100 + ' FT' : 'GROUND') + '</b></div>' +
+      '<div><small>ALTITUDE</small><b>' + (p.kind === 'ARRIVAL' && !p.landed ? fl(p.altitude) : 'GROUND') + '</b></div>' +
       (p.kind === 'ARRIVAL' ? '<div><small>LANDING LIGHTS</small><b>' + (p.landingLights ? 'ON' : 'OFF') + '</b></div><div><small>PAPI</small><b>' + papiReadout(p) + '</b></div>' : '') + '</div>' +
       '<div class="speed-control"><div><label for="speed-control">AIRCRAFT SPEED</label><strong id="speed-value">' + p.speedMultiplier.toFixed(1) + '×</strong></div>' +
       '<input id="speed-control" type="range" min="0.5" max="2.5" step="0.1" value="' + p.speedMultiplier + '"></div>' +
       '<p class="selection-help">Drag from the aircraft to vector it. Adjust speed with the slider; use AUTO ROUTE for a standard approach or taxi clearance.</p>' +
-      '<button class="action-btn" id="auto-route">' + (p.type === 'HELI' ? 'ROUTE TO HELIPAD' : 'AUTO ROUTE TO RUNWAY') + '</button>'
+      '<button class="action-btn" id="auto-route">' + (p.type === 'HELI' ? 'ROUTE TO HELIPAD' : 'AUTO ROUTE TO RUNWAY') + '</button>' +
+      (p.kind === 'ARRIVAL' && !p.landed ? '<button class="action-btn" data-hold>' + (p.hold && p.status === 'HOLDING' ? 'EXIT HOLD' : 'HOLD HERE') + '</button>' +
+        '<div style="display:flex;gap:6px">' + [4000, 6000, 8000, 10000].map(v => '<button class="action-btn" style="flex:1;opacity:' + (p.level === v ? 1 : .6) + '" data-fl="' + v + '">' + fl(v) + '</button>').join('') + '</div>' : '')
     : '<div class="empty-selection">Select an aircraft on the map or in the traffic list to issue instructions.</div>';
   const box = el('selection');
   if (active?.id === 'speed-control' && box.dataset.plane === selectedId) return;
   box.dataset.plane = selectedId ?? '';
+  box.onpointerdown = e => {
+    const button = (e.target as HTMLElement).closest<HTMLElement>('[data-hold],[data-fl]');
+    const q = selectedPlane();
+    if (!button || !q || gameOver || q.landed) return;
+    if (button.dataset.fl) {
+      if (q.status === 'CLEARED TO LAND' || q.status === 'SEQUENCED') { message(q.callsign + ' is on the approach. Hold or re-route before changing level.'); return; }
+      q.level = Number(button.dataset.fl); message(q.callsign + ' cleared to ' + fl(q.level) + '.');
+    } else if (q.status === 'HOLDING') {
+      q.hold = undefined; q.status = 'INBOUND · CONTINUE'; message(q.callsign + ' leaving the hold.');
+    } else {
+      leaveSequence(q); q.pad = undefined; orbit(q); q.status = 'HOLDING'; q.speed = .6; message(q.callsign + ' holding at present position.');
+    }
+    updateHud(true);
+  };
   if (!setHtml(box, selectionHtml)) return;
   document.getElementById('auto-route')?.addEventListener('click', () => sceneRef.autoRoute());
   const speedInput = document.getElementById('speed-control') as HTMLInputElement | null;
@@ -126,7 +184,7 @@ function addPlane(kind: Kind) {
   const spot = free[Math.floor(Math.random() * free.length)];
   const p: Plane = kind === 'ARRIVAL'
     ? { id, callsign: flight, type, kind, x: spot.x, y: spot.y,
-        heading: 0, speed: .72 * Math.min(1.4, 1 + .08 * (level() - 1)), status: 'INBOUND', color: 0x57d8ff, route: [], altitude: 8500, speedMultiplier: 1 }
+        heading: 0, speed: .72 * Math.min(1.4, 1 + .08 * (level() - 1)), status: 'INBOUND', color: 0x57d8ff, route: [], altitude: 8000, speedMultiplier: 1 }
     : { id, callsign: flight, type, kind, x: spot.x, y: spot.y, heading: 0,
         speed: 0, status: 'AT STAND', color: 0xffbd69, route: [], altitude: 0, speedMultiplier: 1 };
   // Keep traffic visibly alive from the start; the controller can vector any aircraft at any time.
@@ -233,15 +291,11 @@ class TowerScene extends Phaser.Scene {
       message(p.callsign + ' holding short. Arrival on final — departure taxi clearance withheld.');
       updateHud(true); this.draw(); return;
     }
-    if (runwayOwner && runwayOwner !== p.id) { message('Runway occupied by ' + runwayOwner + '. Hold position and wait for clearance.'); return; }
+    if (p.kind === 'ARRIVAL') { sequence(p, p.x < runway.x + runway.w / 2); updateHud(true); this.draw(); return; }
+    if (runwayOwner && runwayOwner !== p.id) { message('Runway occupied by ' + runwayOwner + '.'); return; }
     runwayOwner = p.id;
-    if (p.kind === 'ARRIVAL') {
-      setPlaneRoute(p, [{ x: 300, y: runway.y + runway.h / 2 }, { x: runway.x + 45, y: runway.y + runway.h / 2 }]);
-      p.status = 'CLEARED TO LAND'; p.speed = Math.min(p.speed, .72);
-    } else {
-      setPlaneRoute(p, [{ x: 320, y: 360 }, { x: 430, y: 360 }, { x: 430, y: 300 }, { x: runway.x + 35, y: runway.y + runway.h / 2 }]);
-      p.status = 'TAXI TO RUNWAY'; p.speed = .9;
-    }
+    setPlaneRoute(p, [{ x: 320, y: 360 }, { x: 430, y: 360 }, { x: 430, y: 300 }, { x: runway.x + 35, y: runway.y + runway.h / 2 }]);
+    p.status = 'TAXI TO RUNWAY'; p.speed = .9;
     message(p.callsign + ' acknowledged. Route assigned. Maintain separation.'); updateHud(true); this.draw();
   }
   pressedPlane: Plane | null = null;
@@ -347,6 +401,7 @@ class TowerScene extends Phaser.Scene {
     const end = { x: Phaser.Math.Clamp(worldEnd.x + offset.x, 20, W - 20), y: Phaser.Math.Clamp(worldEnd.y + offset.y, 20, H - 20) };
     if (Math.hypot(end.x - route[route.length - 1].x, end.y - route[route.length - 1].y) > 1.5) route.push(end);
     if (route.length < 2 || Math.hypot(end.x - p.x, end.y - p.y) < 35) { this.draw(); return; }
+    leaveSequence(p);
     if (p.type === 'HELI') {
       const i = pads.findIndex((h, n) => Math.hypot(end.x - h.x, end.y - h.y) < 40 && padFree(n, p));
       p.pad = i < 0 ? undefined : i;
@@ -362,7 +417,7 @@ class TowerScene extends Phaser.Scene {
       message(p.callsign + ' instructed to hold short. Arrival on final — runway entry blocked.');
       updateHud(true); this.draw(); return;
     }
-    if (this.isRunway(end) && runwayOwner && runwayOwner !== p.id) {
+    if (p.kind !== 'ARRIVAL' && this.isRunway(end) && runwayOwner && runwayOwner !== p.id) {
       message('Runway occupied by ' + runwayOwner + '. Hold position and wait for clearance.');
       this.draw(); return;
     }
@@ -373,8 +428,7 @@ class TowerScene extends Phaser.Scene {
       const entry = path.findIndex(pt => this.isRunway(pt));
       const before = path[Math.max(0, entry - 1)] ?? p;
       const fromWest = before.x < runway.x + runway.w / 2;
-      const y = runway.y + runway.h / 2, x = fromWest ? runway.x + 45 : runway.x + runway.w - 45;
-      path = [...path.slice(0, entry), { x: fromWest ? x - 80 : x + 80, y }, { x, y }];
+      p.noCapture = false; sequence(p, fromWest, path.slice(0, entry)); updateHud(true); this.draw(); return;
     }
     setPlaneRoute(p, path);
     p.noCapture = !reachesRunway; p.landingLights = reachesRunway && p.kind === 'ARRIVAL';
@@ -422,16 +476,20 @@ class TowerScene extends Phaser.Scene {
         const direction = fromWest ? 0 : 180;
         const headingError = Math.abs((((p.heading - direction) + 540) % 360) - 180);
         const alongTrack = fromWest ? thresholdX - p.x : p.x - thresholdX;
-        const inApproach = Math.abs(p.y - centreY) <= 48 && headingError <= 50 && alongTrack >= 20 && alongTrack <= 320;
+        const inApproach = Math.abs(p.y - centreY) <= 48 && headingError <= 50 && alongTrack >= 150 && alongTrack <= 380;
         if (!inApproach) p.noCapture = false;
-        if (inApproach && !p.noCapture && p.status !== 'CLEARED TO LAND' && !runwayOwner && !arrivalOnFinal(p.id)) {
-          runwayOwner = p.id; p.status = 'CLEARED TO LAND'; p.landingLights = true;
-          const join = Math.max(0, alongTrack - 90);
-          setPlaneRoute(p, [{ x: thresholdX - (fromWest ? join : -join), y: centreY }, { x: thresholdX, y: centreY }]);
-          message(p.callsign + ' locked on final. Draw a new path to break off.');
-          updateHud(true);
-        }
+        if (inApproach && !p.noCapture && !p.hold && p.status !== 'CLEARED TO LAND' && p.status !== 'SEQUENCED') { sequence(p, fromWest); updateHud(true); }
         if (p.status === 'CLEARED TO LAND' && alongTrack < 320 && p.speed > .4) p.speed = Math.max(.4, p.speed - .006 * dt);
+      }
+      if (p.kind === 'ARRIVAL' && !p.landed && p.status !== 'CLEARED TO LAND') {
+        // Sequenced traffic is stacked 1000 ft apart; others fly the level you assign.
+        const want = p.status === 'SEQUENCED' ? 1000 + seqOf(p) * 1000 : p.level ?? p.altitude;
+        p.altitude += Phaser.Math.Clamp(want - p.altitude, -8 * dt, 8 * dt);
+      }
+      if (p.hold) {
+        const h = p.hold; h.a += Math.max(.1, p.speed) * p.speedMultiplier * pace[p.type]! * dt * .52 / 30;
+        p.x = h.x + Math.cos(h.a) * 30; p.y = h.y + Math.sin(h.a) * 30; p.heading = (h.a * 180 / Math.PI + 450) % 360;
+        continue;
       }
       if (!p.route.length) {
         if (p.kind === 'ARRIVAL' && !p.landed && (p.status === 'INBOUND · HOLDING' || p.status === 'INBOUND · CONTINUE' || p.status === 'VECTORED · CONTINUE')) {
@@ -462,7 +520,7 @@ class TowerScene extends Phaser.Scene {
       // Simplified 3-degree-style descent profile for cleared arrivals.
       if (p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND') {
         const thresholdDistance = Math.hypot(p.x - (runway.x + 45), p.y - (runway.y + runway.h / 2));
-        const targetAltitude = Math.min(8500, Math.max(0, thresholdDistance * 18));
+        const targetAltitude = Math.min(8500, Math.max(0, thresholdDistance * 10));
         p.altitude += (targetAltitude - p.altitude) * Math.min(0.035 * dt, 1);
       }
       if (d <= Math.max(step + 0.35, 0.8)) {
@@ -479,6 +537,7 @@ class TowerScene extends Phaser.Scene {
         p.y += (dy / d) * step;
       }
     }
+    runSequence();
     this.dispatchDepartureWhenClear();
     // Proximity warning: collision ends the session; close separation breaks the streak.
     let collisionPair: [Plane, Plane] | null = null, nearestPair: [Plane, Plane] | null = null, nearestDistance = Infinity;
@@ -486,6 +545,7 @@ class TowerScene extends Phaser.Scene {
     for (let i = 0; i < movingTraffic.length; i++) for (let j = i + 1; j < movingTraffic.length; j++) {
       // Ground aircraft are separated by sequencing; only airborne pairs can collide.
       if (onGround(movingTraffic[i]) || onGround(movingTraffic[j])) continue;
+      if (Math.abs(movingTraffic[i].altitude - movingTraffic[j].altitude) >= 900) continue;
       const d = Math.hypot(movingTraffic[i].x - movingTraffic[j].x, movingTraffic[i].y - movingTraffic[j].y);
       if (d < 17 && !collisionPair) collisionPair = [movingTraffic[i], movingTraffic[j]];
       if (d < nearestDistance) { nearestDistance = d; nearestPair = [movingTraffic[i], movingTraffic[j]]; }
@@ -503,7 +563,7 @@ class TowerScene extends Phaser.Scene {
   dispatchDepartureWhenClear() {
     // Keep departures at the holding point until the arriving aircraft has landed
     // and vacated the active runway.
-    if (runwayOwner || arrivalOnFinal()) return;
+    if (runwayOwner || arrivalOnFinal() || queue.length) return;
     if (planes.some(p => p.landed && p.type !== 'HELI' && p.status !== 'PARKED')) return;
     const departure = planes.find(p => p.kind === 'DEPARTURE' && p.status === 'AT STAND');
     if (!departure) return;
@@ -515,6 +575,7 @@ class TowerScene extends Phaser.Scene {
     updateHud(true);
   }
   completeLeg(p: Plane) {
+    if (p.status === 'SEQUENCED') { orbit(p); return; } // waits at the approach fix until it is Seq 1
     if (p.status === 'TO HELIPAD') {
       p.landed = true; p.status = 'VERTICAL LANDING'; p.altitude = 800; p.color = 0x42df79;
       message(p.callsign + ' over the pad. Descending vertically.'); updateHud(true); return;
@@ -693,7 +754,7 @@ class TowerScene extends Phaser.Scene {
     label('APRON / STANDS', 95, 535, 10, '#9db7ac'); label('APPROACH SECTOR', 55, 55, 11, '#7ea99c');
     label('KASHMIR VALLEY', 425, 48, 10, '#b0c4a2'); label('HANGARS', 765, 535, 9, '#c3d0c1');
     label('N', 940, 42, 13); label('SXR · CONTROL ZONE', 730, 555, 11, '#83a99c');
-    for (const p of planes) label(p.callsign, p.x + 17, p.y - 18, 11, p.selected ? '#ffe28a' : '#edf5e9');
+    for (const p of planes) label(p.callsign + (p.kind === 'ARRIVAL' && !p.landed ? ' ' + fl(p.altitude) : '') + seqTag(p), p.x + 17, p.y - 18, 11, p.selected ? '#ffe28a' : '#edf5e9');
     this.labels.slice(used).forEach(t => t.setVisible(false));
   }
 }
@@ -714,7 +775,7 @@ el('pause-btn').addEventListener('click', () => {
 function restartSimulation() {
   // Rebuild the traffic from a clean shift after a collision or manual reset.
   planes.splice(0, planes.length);
-  selectedId = null; runwayOwner = null; incident = null; conflictPair = null;
+  selectedId = null; runwayOwner = null; queue = []; incident = null; conflictPair = null;
   score = 0; streak = 0; safe = 0; nextId = 1; paused = false; gameOver = false;
   el('pause-btn').textContent = 'Ⅱ PAUSE';
   el('tower-status').textContent = 'OPERATIONAL';
