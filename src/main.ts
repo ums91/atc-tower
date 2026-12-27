@@ -38,15 +38,16 @@ function papiReadout(p: Plane) {
   return diff > 1200 ? '4 WHITE · HIGH' : diff > 350 ? '3 WHITE · 1 RED' : diff < -1200 ? '4 RED · LOW' : diff < -350 ? '1 WHITE · 3 RED' : '2 WHITE · 2 RED';
 }
 function updateHud(force = false) {
+  const activePlanes = planes.filter(p => p.status !== 'PARKED');
   const now = performance.now();
   if (!force && now - lastHud < 250) return;
   lastHud = now;
   el('score').textContent = String(score).padStart(4, '0');
   el('streak').textContent = String(streak);
   el('safe').textContent = String(safe);
-  el('traffic-count').textContent = String(planes.length).padStart(2, '0') + ' ACTIVE';
+  el('traffic-count').textContent = String(activePlanes.length).padStart(2, '0') + ' ACTIVE';
   const list = el('traffic-list');
-  list.innerHTML = planes.length ? planes.map(p => {
+  list.innerHTML = activePlanes.length ? activePlanes.map(p => {
     return '<button class="traffic-row ' + (p.id === selectedId ? 'active ' : '') + (conflictPair?.includes(p.id) ? 'conflict' : '') + '" data-id="' + p.id + '">' +
     '<span class="plane-mini">' + (p.kind === 'ARRIVAL' ? '↘' : '↗') + '</span><span><b>' +
     p.callsign + '</b><small>' + p.status + '</small></span><i class="traffic-arrow">›</i></button>';
@@ -78,7 +79,7 @@ function updateHud(force = false) {
 }
 
 function addPlane(kind: Kind) {
-  if (planes.length >= 10 || gameOver) { message('Traffic limit reached. Clear aircraft before adding more.'); return; }
+  if (planes.filter(p => p.status !== 'PARKED').length >= 10 || gameOver) { message('Traffic limit reached. Clear aircraft before adding more.'); return; }
   const id = 'AT' + String(nextId++).padStart(3, '0');
   const airline = ['AI', '6E', 'UK', 'IX', 'QP'];
   const callsign = airline[Math.floor(Math.random() * airline.length)] + String(100 + Math.floor(Math.random() * 899));
@@ -114,6 +115,7 @@ class TowerScene extends Phaser.Scene {
   pinchMidpoint: Point | null = null;
   pinchStartMidpoint: Point | null = null;
   pinchStartScroll: Point | null = null;
+  drawingOffset: Point = { x: 0, y: 0 };
   constructor() { super('tower'); }
   create() {
     sceneRef = this; this.graphics = this.add.graphics();
@@ -168,7 +170,7 @@ class TowerScene extends Phaser.Scene {
         y: (this.input.pointer1.y + this.input.pointer2.y) / 2
       };
       this.pinchStartScroll = { x: this.cameras.main.scrollX, y: this.cameras.main.scrollY };
-      this.drawing = null; this.drawingPlaneId = null; this.pressedPlane = null; return;
+      this.drawing = null; this.drawingPlaneId = null; this.pressedPlane = null; this.drawingOffset = { x: 0, y: 0 }; return;
     }
     const x = pointer.worldX, y = pointer.worldY;
     // Larger touch target that stays finger-sized at every zoom level.
@@ -178,6 +180,7 @@ class TowerScene extends Phaser.Scene {
     this.drawingPlaneId = null;
     this.pressedPlane = null;
     this.pointerStart = { x, y };
+    this.drawingOffset = hit ? { x: hit.x - x, y: hit.y - y } : { x: 0, y: 0 };
     if (hit) {
       this.selectPlane(hit.id);
       this.pressedPlane = hit;
@@ -205,13 +208,13 @@ class TowerScene extends Phaser.Scene {
           );
         }
       }
-      this.drawing = null; this.drawingPlaneId = null; this.pressedPlane = null; return;
+      this.drawing = null; this.drawingPlaneId = null; this.pressedPlane = null; this.drawingOffset = { x: 0, y: 0 }; return;
     }
     if (!pointer.isDown) return;
-    const x = Phaser.Math.Clamp(pointer.worldX, 20, W - 20);
-    const y = Phaser.Math.Clamp(pointer.worldY, 20, H - 20);
+    const x = Phaser.Math.Clamp(pointer.worldX + this.drawingOffset.x, 20, W - 20);
+    const y = Phaser.Math.Clamp(pointer.worldY + this.drawingOffset.y, 20, H - 20);
     if (this.pressedPlane && this.pointerStart &&
-        Math.hypot(x - this.pointerStart.x, y - this.pointerStart.y) > 6) {
+        Math.hypot(x - this.pointerStart.x, y - this.pointerStart.y) > 4) {
       const p = this.pressedPlane;
       this.drawing = [{ x: p.x, y: p.y }];
       this.drawingPlaneId = p.id;
@@ -222,7 +225,7 @@ class TowerScene extends Phaser.Scene {
     // Interpolate every pointer movement so fast finger swipes do not create
     // long straight gaps or let the aircraft invent a shortcut between samples.
     const distance = Math.hypot(x - last.x, y - last.y);
-    const spacing = 4;
+    const spacing = 3;
     if (distance >= spacing) {
       const steps = Math.min(30, Math.floor(distance / spacing));
       for (let i = 1; i <= steps; i++) {
@@ -244,12 +247,16 @@ class TowerScene extends Phaser.Scene {
       this.drawingPlaneId = null;
       return;
     }
-    const p = selectedPlane(), route = this.drawing;
+    const routePlaneId = this.drawingPlaneId;
+    const p = planes.find(plane => plane.id === routePlaneId);
+    const route = this.drawing;
+    const offset = this.drawingOffset;
     this.drawing = null;
     this.drawingPlaneId = null;
+    this.drawingOffset = { x: 0, y: 0 };
     if (!p) return;
-    const end = { x: Phaser.Math.Clamp(pointer.worldX, 20, W - 20), y: Phaser.Math.Clamp(pointer.worldY, 20, H - 20) };
-    if (Math.hypot(end.x - route[route.length - 1].x, end.y - route[route.length - 1].y) > 5) route.push(end);
+    const end = { x: Phaser.Math.Clamp(pointer.worldX + offset.x, 20, W - 20), y: Phaser.Math.Clamp(pointer.worldY + offset.y, 20, H - 20) };
+    if (Math.hypot(end.x - route[route.length - 1].x, end.y - route[route.length - 1].y) > 1.5) route.push(end);
     if (route.length < 2) { this.draw(); return; }
     const reachesRunway = this.isRunway(end);
     if (p.kind === 'DEPARTURE' && this.isRunway(end) && arrivalOnFinal(p.id)) {
@@ -281,7 +288,7 @@ class TowerScene extends Phaser.Scene {
   isRunway(p: Point) { return p.x >= runway.x && p.x <= runway.x + runway.w && p.y >= runway.y - 9 && p.y <= runway.y + runway.h + 9; }
   update(time: number, delta: number) {
     if (paused || gameOver) return;
-    if (time - this.lastSpawn > 19000 && planes.length < 7) { addPlane(Math.random() < .72 ? 'ARRIVAL' : 'DEPARTURE'); this.lastSpawn = time; }
+    if (time - this.lastSpawn > 19000 && planes.filter(p => p.status !== 'PARKED').length < 7) { addPlane(Math.random() < .72 ? 'ARRIVAL' : 'DEPARTURE'); this.lastSpawn = time; }
     const dt = Math.min(delta / 16.67, 2);
     for (const p of [...planes]) {
       // Keep the aircraft at its route-drawing anchor until the controller lifts
@@ -316,8 +323,13 @@ class TowerScene extends Phaser.Scene {
         const targetAltitude = Math.min(8500, Math.max(0, thresholdDistance * 18));
         p.altitude += (targetAltitude - p.altitude) * Math.min(0.035 * dt, 1);
       }
-      if (d <= Math.max(step + 3, 7)) {
+      if (d <= Math.max(step + 0.35, 0.8)) {
         p.x = target.x; p.y = target.y; p.route.shift();
+        // Keep the runway occupied until the landed aircraft reaches the first taxiway exit.
+        if (p.landed && p.status === 'LANDED · TAXIING' && target.x === 430 && target.y === 360) {
+          runwayOwner = null;
+          message(p.callsign + ' has vacated the runway.');
+        }
         if (!p.route.length) this.completeLeg(p);
       } else {
         // Guaranteed waypoint convergence; heading animation remains independent and smooth.
@@ -328,10 +340,11 @@ class TowerScene extends Phaser.Scene {
     this.dispatchDepartureWhenClear();
     // Proximity warning: collision ends the session; close separation breaks the streak.
     let collisionPair: [Plane, Plane] | null = null, nearestPair: [Plane, Plane] | null = null, nearestDistance = Infinity;
-    for (let i = 0; i < planes.length; i++) for (let j = i + 1; j < planes.length; j++) {
-      const d = Math.hypot(planes[i].x - planes[j].x, planes[i].y - planes[j].y);
-      if (d < 17 && !collisionPair) collisionPair = [planes[i], planes[j]];
-      if (d < nearestDistance) { nearestDistance = d; nearestPair = [planes[i], planes[j]]; }
+    const movingTraffic = planes.filter(p => p.status !== 'PARKED');
+    for (let i = 0; i < movingTraffic.length; i++) for (let j = i + 1; j < movingTraffic.length; j++) {
+      const d = Math.hypot(movingTraffic[i].x - movingTraffic[j].x, movingTraffic[i].y - movingTraffic[j].y);
+      if (d < 17 && !collisionPair) collisionPair = [movingTraffic[i], movingTraffic[j]];
+      if (d < nearestDistance) { nearestDistance = d; nearestPair = [movingTraffic[i], movingTraffic[j]]; }
     }
     conflictPair = nearestPair && nearestDistance < 34 ? [nearestPair[0].id, nearestPair[1].id] : null;
     if (collisionPair) {
@@ -365,7 +378,7 @@ class TowerScene extends Phaser.Scene {
       message(p.callsign + ' reached the taxi vector endpoint. Awaiting runway availability.');
       updateHud(true);
     } else if (p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND') {
-      p.landed = true; runwayOwner = null; p.status = 'LANDED · TAXIING'; p.speed = Math.min(p.speed, .48);
+      p.landed = true; p.status = 'LANDED · TAXIING'; p.speed = Math.min(p.speed, .48);
       // Vacate the runway, follow the apron taxi lane, then enter a free-looking stand bay.
       const standIndex = (Number(p.id.replace('AT', '')) - 1) % 4;
       const standX = 110 + standIndex * 52;
