@@ -3,3 +3,51 @@
 
 .speed-control{margin:15px 0 4px;padding:12px;border:1px solid #34505a;border-radius:9px;background:linear-gradient(135deg,#193640,#142b34)}.speed-control>div{display:flex;justify-content:space-between;align-items:center;margin-bottom:9px}.speed-control label{font:9px 'DM Mono';letter-spacing:1px;color:#91aaa2}.speed-control strong{font:700 14px 'DM Mono';color:#c5e7c7}.speed-control input{display:block;width:100%;accent-color:#bde5c5;cursor:pointer;touch-action:pan-y}.speed-control input:focus-visible{outline:2px solid #bde5c5;outline-offset:4px}.game-panel{box-shadow:0 16px 45px #0003}#game-container{background:radial-gradient(ellipse at center,#345c4c,#102b32 75%)}.traffic-row:active,.secondary-btn:active,.action-btn:active{transform:scale(.985)}
 .map-stage{position:relative;overflow:hidden;background:#102b32}.map-zoom{position:absolute;right:14px;top:14px;z-index:8;display:flex;flex-direction:column;gap:6px}.map-zoom button{width:38px;height:38px;border:1px solid #8aa99a88;border-radius:9px;background:#102b32dd;color:#e5f1e8;font-size:23px;line-height:1;box-shadow:0 5px 16px #0005;backdrop-filter:blur(8px);touch-action:manipulation}.map-zoom button:active{background:#bde5c5;color:#17332c;transform:scale(.96)}.map-zoom-hint{position:absolute;left:14px;bottom:12px;z-index:7;padding:6px 9px;border-radius:6px;background:#102b32b8;color:#d3e3d8;font:8px 'DM Mono';letter-spacing:1px;pointer-events:none}#game-container{touch-action:none}.map-stage canvas{touch-action:none}
+
+/* Game-first presentation: keep the airport map dominant and legible. */
+:root{color:#f0f5e8;background:#14251b}
+body{background:linear-gradient(180deg,#243d2a 0,#14251b 70%)}
+.game-panel,.card{background:#1b3023;border-color:#466246}
+.panel-heading{background:linear-gradient(100deg,#294b30,#1c3627)}
+#game-container{background:#6d9f51}
+.map-stage{background:#6d9f51;border-top:1px solid #73945c;border-bottom:1px solid #73945c}
+.map-legend{background:#1c3525;border-color:#476342;color:#d0dfc4}
+.hint{color:#a9c59a}
+.side-panel .card{box-shadow:0 8px 22px #07170d55}
+.traffic-row{background:#294532;color:#f0f5e8}
+.traffic-row.active{background:#3d5e3c;border-color:#d6e99e}
+.plane-mini{background:#385a3c;color:#e1f3c9}
+.secondary-btn{background:#294632;border-color:#55734e;color:#e3eedb}
+.secondary-btn:hover,.traffic-row:hover{background:#3b5d3e}
+.map-zoom button{background:#1d3827eF;border-color:#b4d39a;color:#f3f8e8}
+.map-zoom-hint{background:#1d3827d9;color:#f0f5e8}
+@media(max-width:900px){
+  #app{padding:0 10px}
+  .layout{padding:12px 0;gap:12px}
+  .game-panel{border-radius:10px}
+  .panel-heading{padding:12px 14px}
+  .panel-heading h1{font-size:18px}
+  #game-container{aspect-ratio:1000/600}
+  .side-panel{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  .side-panel .card{padding:12px}
+  .instructions{grid-column:1/-1}
+}
+@media(max-width:560px){
+  #app{padding:0 6px}
+  .topbar{height:54px;padding:0 4px}
+  .brand-mark{width:32px;height:32px;font-size:19px}
+  .layout{padding:7px 0;gap:8px}
+  .panel-heading{padding:9px 11px}
+  .panel-heading h1{font-size:16px}
+  .weather>span:first-child{font-size:20px}
+  .map-legend{padding:8px 10px;gap:8px}
+  .map-legend .hint{font-size:8px;line-height:1.4}
+  .map-zoom{right:8px;top:8px;gap:5px}
+  .map-zoom button{width:34px;height:34px}
+  .map-zoom-hint{left:8px;bottom:8px;font-size:7px}
+  .side-panel{display:flex;gap:8px}
+  .side-panel .card{padding:12px}
+  .score-grid{margin-top:13px}
+  .score-grid strong{font-size:20px}
+  footer{padding:10px 3px 16px}
+}
