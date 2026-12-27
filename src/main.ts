@@ -28,6 +28,9 @@ function showIncident(a: Plane, b: Plane) {
 
 function message(text: string) { el('message').textContent = text; }
 function selectedPlane() { return planes.find(p => p.id === selectedId); }
+function arrivalOnFinal(exceptId?: string) {
+  return planes.some(p => p.id !== exceptId && p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND');
+}
 function papiReadout(p: Plane) {
   const d = Math.max(0, Math.hypot(p.x - (runway.x + 45), p.y - (runway.y + runway.h / 2)));
   const ideal = Math.min(8500, Math.max(0, d * 18));
@@ -135,6 +138,14 @@ class TowerScene extends Phaser.Scene {
   }
   autoRoute() {
     const p = selectedPlane(); if (!p) return;
+    if (p.kind === 'DEPARTURE' && arrivalOnFinal(p.id)) {
+      if (p.status !== 'HOLDING SHORT' && p.status !== 'TAXIING TO HOLD') {
+        p.route = [{ x: 320, y: 360 }, { x: 345, y: 360 }];
+        p.status = 'TAXIING TO HOLD'; p.speed = .48;
+      }
+      message(p.callsign + ' holding short. Arrival on final — departure taxi clearance withheld.');
+      updateHud(true); this.draw(); return;
+    }
     if (runwayOwner && runwayOwner !== p.id) { message('Runway occupied by ' + runwayOwner + '. Hold position and wait for clearance.'); return; }
     runwayOwner = p.id;
     if (p.kind === 'ARRIVAL') {
@@ -241,6 +252,12 @@ class TowerScene extends Phaser.Scene {
     if (Math.hypot(end.x - route[route.length - 1].x, end.y - route[route.length - 1].y) > 5) route.push(end);
     if (route.length < 2) { this.draw(); return; }
     const reachesRunway = this.isRunway(end);
+    if (p.kind === 'DEPARTURE' && this.isRunway(end) && arrivalOnFinal(p.id)) {
+      p.route = [{ x: 320, y: 360 }, { x: 345, y: 360 }];
+      p.status = 'TAXIING TO HOLD'; p.speed = .48;
+      message(p.callsign + ' instructed to hold short. Arrival on final — runway entry blocked.');
+      updateHud(true); this.draw(); return;
+    }
     if (this.isRunway(end) && runwayOwner && runwayOwner !== p.id) {
       message('Runway occupied by ' + runwayOwner + '. Hold position and wait for clearance.');
       this.draw(); return;
@@ -327,7 +344,9 @@ class TowerScene extends Phaser.Scene {
     updateHud(); this.draw();
   }
   dispatchDepartureWhenClear() {
-    if (runwayOwner) return;
+    // Keep departures at the holding point until the arriving aircraft has landed
+    // and vacated the active runway.
+    if (runwayOwner || arrivalOnFinal()) return;
     const departure = planes.find(p => p.kind === 'DEPARTURE' && !p.landed && p.status === 'HOLDING SHORT' && !p.route.length);
     if (!departure) return;
     runwayOwner = departure.id;
