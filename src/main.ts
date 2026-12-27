@@ -130,15 +130,18 @@ function updateHud(force = false) {
       '<div><small>HEADING</small><b>' + Math.round(p.heading).toString().padStart(3, '0') + '°</b></div>' +
       '<div><small>ALTITUDE</small><b>' + (p.kind === 'ARRIVAL' && !p.landed ? fl(p.altitude) : 'GROUND') + '</b></div>' +
       (p.kind === 'ARRIVAL' ? '<div><small>LANDING LIGHTS</small><b>' + (p.landingLights ? 'ON' : 'OFF') + '</b></div><div><small>PAPI</small><b>' + papiReadout(p) + '</b></div>' : '') + '</div>' +
-      '<div class="speed-control"><div><label for="speed-control">AIRCRAFT SPEED</label><strong id="speed-value">' + p.speedMultiplier.toFixed(1) + '×</strong></div>' +
-      '<input id="speed-control" type="range" min="0.5" max="2.5" step="0.1" value="' + p.speedMultiplier + '"></div>' +
       '<p class="selection-help">Drag from the aircraft to vector it. Adjust speed with the slider; use AUTO ROUTE for a standard approach or taxi clearance.</p>' +
       '<button class="action-btn" id="auto-route">' + (p.type === 'HELI' ? 'ROUTE TO HELIPAD' : 'AUTO ROUTE TO RUNWAY') + '</button>' +
       (p.kind === 'ARRIVAL' && !p.landed ? '<button class="action-btn" data-hold>' + (p.hold && p.status === 'HOLDING' ? 'EXIT HOLD' : 'HOLD HERE') + '</button>' +
         '<div style="display:flex;gap:6px">' + [4000, 6000, 8000, 10000].map(v => '<button class="action-btn" style="flex:1;opacity:' + (p.level === v ? 1 : .6) + '" data-fl="' + v + '">' + fl(v) + '</button>').join('') + '</div>' : '')
     : '<div class="empty-selection">Select an aircraft on the map or in the traffic list to issue instructions.</div>';
+  const mapSpeed = el('map-speed') as HTMLDivElement;
+  const mapSpeedInput = el('map-speed-slider') as HTMLInputElement;
+  mapSpeed.hidden = !p || !!(p && locked(p));
+  if (p && document.activeElement !== mapSpeedInput) mapSpeedInput.value = String(p.speedMultiplier);
+  el('map-speed-value').textContent = p ? p.speedMultiplier.toFixed(1) + '×' : '—';
   const box = el('selection');
-  if (active?.id === 'speed-control' && box.dataset.plane === selectedId) return;
+  if (active?.id === 'map-speed-slider' && box.dataset.plane === selectedId) return;
   box.dataset.plane = selectedId ?? '';
   box.onpointerdown = e => {
     const button = (e.target as HTMLElement).closest<HTMLElement>('[data-hold],[data-fl]');
@@ -156,11 +159,11 @@ function updateHud(force = false) {
   };
   if (!setHtml(box, selectionHtml)) return;
   document.getElementById('auto-route')?.addEventListener('click', () => sceneRef.autoRoute());
-  const speedInput = document.getElementById('speed-control') as HTMLInputElement | null;
+  const speedInput = document.getElementById('map-speed-slider') as HTMLInputElement | null;
   speedInput?.addEventListener('input', () => {
     const selected = selectedPlane(); if (!selected) return;
     selected.speedMultiplier = Number(speedInput.value);
-    const output = document.getElementById('speed-value');
+    const output = document.getElementById('map-speed-value');
     if (output) output.textContent = selected.speedMultiplier.toFixed(1) + '×';
   });
 }
@@ -355,8 +358,8 @@ class TowerScene extends Phaser.Scene {
     const x = Phaser.Math.Clamp(world.x + this.drawingOffset.x, 20, W - 20);
     const y = Phaser.Math.Clamp(world.y + this.drawingOffset.y, 20, H - 20);
     if (this.pressedPlane && this.pointerStart &&
-        pointer.getDistance() > 18 &&
-        Math.hypot(x - this.pointerStart.x, y - this.pointerStart.y) > 35) {
+        pointer.getDistance() > 8 &&
+        Math.hypot(x - this.pointerStart.x, y - this.pointerStart.y) > 12) {
       const p = this.pressedPlane;
       this.drawing = [{ x: p.x, y: p.y }];
       this.drawingPlaneId = p.id;
@@ -400,7 +403,7 @@ class TowerScene extends Phaser.Scene {
     const worldEnd = this.worldPoint(pointer);
     const end = { x: Phaser.Math.Clamp(worldEnd.x + offset.x, 20, W - 20), y: Phaser.Math.Clamp(worldEnd.y + offset.y, 20, H - 20) };
     if (Math.hypot(end.x - route[route.length - 1].x, end.y - route[route.length - 1].y) > 1.5) route.push(end);
-    if (route.length < 2 || Math.hypot(end.x - p.x, end.y - p.y) < 35) { this.draw(); return; }
+    if (route.length < 2 || Math.hypot(end.x - p.x, end.y - p.y) < 12) { this.draw(); return; }
     leaveSequence(p);
     if (p.type === 'HELI') {
       const i = pads.findIndex((h, n) => Math.hypot(end.x - h.x, end.y - h.y) < 40 && padFree(n, p));
