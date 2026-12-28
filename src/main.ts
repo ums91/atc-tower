@@ -308,9 +308,18 @@ class TowerScene extends Phaser.Scene {
       this.drawing = null; this.drawingPlaneId = null; this.pressedPlane = null; this.drawingOffset = { x: 0, y: 0 }; return;
     }
     const world = this.worldPoint(pointer), x = world.x, y = world.y;
-    // Larger touch target that stays finger-sized at every zoom level.
-    const hitRadius = pointer.wasTouch ? 42 / this.cameras.main.zoom : 30;
-    const hit = [...planes].reverse().find(p => Math.hypot(p.x - x, p.y - y) < hitRadius);
+    // Hit-test in displayed pixels, not fixed world units. This keeps aircraft
+    // selection reliable across zoom levels and responsive canvas scaling.
+    const canvas = this.game.canvas;
+    const rect = canvas.getBoundingClientRect();
+    const cssScale = rect.width > 0 && canvas.width > 0 ? rect.width / canvas.width : 1;
+    const isTouch = pointer.wasTouch || (pointer.event as PointerEvent | undefined)?.pointerType === 'touch';
+    const targetPixels = isTouch ? 54 : 38;
+    const hitRadius = targetPixels / Math.max(0.25, cssScale * this.cameras.main.zoom);
+    const hit = planes
+      .map(p => ({ plane: p, distance: Math.hypot(p.x - x, p.y - y) }))
+      .filter(item => item.distance <= hitRadius)
+      .sort((a, b) => a.distance - b.distance)[0]?.plane;
     this.drawing = null;
     this.drawingPlaneId = null;
     this.pressedPlane = null;
