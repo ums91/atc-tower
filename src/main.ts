@@ -312,13 +312,15 @@ class TowerScene extends Phaser.Scene {
     // selection reliable across zoom levels and responsive canvas scaling.
     const canvas = this.game.canvas;
     const rect = canvas.getBoundingClientRect();
-    const cssScale = rect.width > 0 && canvas.width > 0 ? rect.width / canvas.width : 1;
+    const scaleX = rect.width > 0 && canvas.width > 0 ? rect.width / canvas.width : 1;
+    const scaleY = rect.height > 0 && canvas.height > 0 ? rect.height / canvas.height : scaleX;
     const isTouch = pointer.wasTouch || (pointer.event as PointerEvent | undefined)?.pointerType === 'touch';
-    const targetPixels = isTouch ? 54 : 38;
-    const hitRadius = targetPixels / Math.max(0.25, cssScale * this.cameras.main.zoom);
+    const targetPixels = isTouch ? 58 : 40;
+    const radiusX = targetPixels / Math.max(0.2, scaleX * this.cameras.main.zoom);
+    const radiusY = targetPixels / Math.max(0.2, scaleY * this.cameras.main.zoom);
     const hit = planes
-      .map(p => ({ plane: p, distance: Math.hypot(p.x - x, p.y - y) }))
-      .filter(item => item.distance <= hitRadius)
+      .map(p => ({ plane: p, distance: Math.hypot((p.x - x) / radiusX, (p.y - y) / radiusY) }))
+      .filter(item => item.distance <= 1)
       .sort((a, b) => a.distance - b.distance)[0]?.plane;
     this.drawing = null;
     this.drawingPlaneId = null;
@@ -790,24 +792,50 @@ function syncFullscreenButton() {
   fullscreenButton.textContent = active ? '↙ EXIT FULL SCREEN' : '⛶ FULL SCREEN';
   fullscreenButton.setAttribute('aria-label', active ? 'Exit full screen' : 'Enter full screen');
 }
+function refreshGameSurface() {
+  // Recalculate Phaser's input/canvas bounds after fullscreen and orientation changes.
+  requestAnimationFrame(() => {
+    sceneRef.game.scale.refresh();
+    sceneRef.game.scale.updateBounds();
+    sceneRef.cameras.main.setBounds(0, 0, W, H);
+    sceneRef.draw();
+  });
+}
+async function requestLandscapeOrientation() {
+  try {
+    const orientation = screen.orientation as ScreenOrientation & { lock?: (value: string) => Promise<void> };
+    if (orientation?.lock) await orientation.lock('landscape');
+  } catch {
+    // iOS Safari and some browsers only allow manual device rotation.
+  }
+}
 async function toggleFullscreen() {
   if (document.fullscreenElement === gamePanel) {
     await document.exitFullscreen();
     gamePanel.classList.remove('immersive');
+    try { screen.orientation?.unlock?.(); } catch {}
   } else if (gamePanel.classList.contains('immersive')) {
     gamePanel.classList.remove('immersive');
   } else if (gamePanel.requestFullscreen) {
-    try { await gamePanel.requestFullscreen(); }
-    catch { gamePanel.classList.add('immersive'); }
+    try {
+      await gamePanel.requestFullscreen();
+      await requestLandscapeOrientation();
+    } catch {
+      gamePanel.classList.add('immersive');
+    }
   } else {
     gamePanel.classList.add('immersive');
   }
   syncFullscreenButton();
+  refreshGameSurface();
 }
 fullscreenButton.addEventListener('click', () => { void toggleFullscreen(); });
-document.addEventListener('fullscreenchange', syncFullscreenButton);
+document.addEventListener('fullscreenchange', () => { syncFullscreenButton(); refreshGameSurface(); });
+window.addEventListener('resize', refreshGameSurface);
+window.addEventListener('orientationchange', refreshGameSurface);
+window.visualViewport?.addEventListener('resize', refreshGameSurface);
 window.addEventListener('keydown', event => {
-  if (event.key === 'Escape') { gamePanel.classList.remove('immersive'); syncFullscreenButton(); }
+  if (event.key === 'Escape') { gamePanel.classList.remove('immersive'); syncFullscreenButton(); refreshGameSurface(); }
 });
 el('spawn-btn').addEventListener('click', () => addPlane(Math.random() < .65 ? 'ARRIVAL' : 'DEPARTURE'));
 el('pause-btn').addEventListener('click', () => {
