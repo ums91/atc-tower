@@ -44,7 +44,8 @@ function runSequence() {
     const west = p.x < runway.x + runway.w / 2;
     runwayOwner = p.id; p.hold = undefined; p.status = 'CLEARED TO LAND'; p.landingLights = true; p.speed = .5;
     setPlaneRoute(p, [approachFix(west), threshold(west)]);
-    message(p.callsign + ' Seq 1, cleared to land.');\n    radioCallout(p.callsign + ', cleared to land.');
+    message(p.callsign + ' Seq 1, cleared to land.');
+    radioCallout(p.callsign + ', cleared to land.');
   }
 }
 
