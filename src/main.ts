@@ -44,68 +44,48 @@ function runSequence() {
     const west = p.x < runway.x + runway.w / 2;
     runwayOwner = p.id; p.hold = undefined; p.status = 'CLEARED TO LAND'; p.landingLights = true; p.speed = .5;
     setPlaneRoute(p, [approachFix(west), threshold(west)]);
-    message(p.callsign + ' Seq 1, cleared to land.');
+    message(p.callsign + ' Seq 1, cleared to land.');\n    radioCallout(p.callsign + ', cleared to land.');
   }
 }
 
-// Low-level procedural engine ambience. Audio starts after the first user gesture
-// (required by mobile browsers) and follows the aircraft currently in the scene.
-let engineAudio: {
-  context: AudioContext; master: GainNode; planeGain: GainNode; heliGain: GainNode;
-} | null = null;
-function syncAircraftAudio() {
-  const audio = engineAudio;
-  if (!audio) return;
-  const moving = planes.filter(p => p.status !== 'PARKED');
-  const helicopters = moving.filter(p => p.type === 'HELI').length;
-  const fixedWing = moving.length - helicopters;
-  const now = audio.context.currentTime;
-  audio.planeGain.gain.setTargetAtTime(fixedWing ? Math.min(.095, .035 + fixedWing * .012) : 0, now, .8);
-  audio.heliGain.gain.setTargetAtTime(helicopters ? Math.min(.14, .065 + helicopters * .018) : 0, now, .55);
+// Short aircraft-entry cues only. No continuous engine ambience.
+let entryAudio: AudioContext | null = null;
+const pendingEntryCues: string[] = [];
+function playEntryCue(type: string) {
+  if (!entryAudio || entryAudio.state !== 'running') { pendingEntryCues.push(type); return; }
+  const ctx = entryAudio, now = ctx.currentTime;
+  const osc = ctx.createOscillator(), gain = ctx.createGain(), filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass'; filter.frequency.value = type === 'HELI' ? 380 : 720;
+  osc.type = 'sawtooth';
+  const base = type === 'HELI' ? 62 : 92;
+  osc.frequency.setValueAtTime(base * 1.45, now);
+  osc.frequency.exponentialRampToValueAtTime(base, now + .48);
+  gain.gain.setValueAtTime(.0001, now);
+  gain.gain.exponentialRampToValueAtTime(type === 'HELI' ? .13 : .075, now + .07);
+  gain.gain.exponentialRampToValueAtTime(.0001, now + .62);
+  osc.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+  osc.start(now); osc.stop(now + .65);
 }
 function startAircraftAudio() {
-  if (engineAudio) {
-    if (engineAudio.context.state === 'suspended') void engineAudio.context.resume();
-    syncAircraftAudio(); return;
+  if (!entryAudio) {
+    const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioContextClass) return;
+    entryAudio = new AudioContextClass();
   }
-  const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioContextClass) return;
-  const context = new AudioContextClass();
-  const master = context.createGain(); master.gain.value = .72; master.connect(context.destination);
-  const planeGain = context.createGain(); planeGain.gain.value = 0; planeGain.connect(master);
-  const heliGain = context.createGain(); heliGain.gain.value = 0; heliGain.connect(master);
-
-  // Jet/turboprop bed: deep turbine harmonics plus softly filtered broadband air rush.
-  for (const [frequency, volume] of [[48, .24], [96, .11], [143, .045]] as number[][]) {
-    const osc = context.createOscillator(), gain = context.createGain();
-    osc.type = 'sawtooth'; osc.frequency.value = frequency; gain.gain.value = volume;
-    osc.connect(gain); gain.connect(planeGain); osc.start();
-  }
-  const planeNoise = context.createBufferSource();
-  const noiseBuffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
-  const noiseData = noiseBuffer.getChannelData(0);
-  for (let i = 0; i < noiseData.length; i++) noiseData[i] = (Math.random() * 2 - 1) * .32;
-  planeNoise.buffer = noiseBuffer; planeNoise.loop = true;
-  const planeFilter = context.createBiquadFilter(); planeFilter.type = 'lowpass'; planeFilter.frequency.value = 520;
-  const planeNoiseGain = context.createGain(); planeNoiseGain.gain.value = .22;
-  planeNoise.connect(planeFilter); planeFilter.connect(planeNoiseGain); planeNoiseGain.connect(planeGain); planeNoise.start();
-
-  // Helicopter: weighty rotor throb, blade-pass pulse and a subdued engine whine.
-  for (const [frequency, volume] of [[34, .28], [68, .16], [102, .055]] as number[][]) {
-    const osc = context.createOscillator(), gain = context.createGain();
-    osc.type = 'sawtooth'; osc.frequency.value = frequency; gain.gain.value = volume;
-    osc.connect(gain); gain.connect(heliGain); osc.start();
-  }
-  const rotor = context.createOscillator(), rotorPulse = context.createGain();
-  rotor.type = 'sine'; rotor.frequency.value = 19; rotorPulse.gain.value = .025;
-  rotor.connect(rotorPulse); rotorPulse.connect(heliGain); rotor.start();
-  const heliNoise = context.createBufferSource(); heliNoise.buffer = noiseBuffer; heliNoise.loop = true;
-  const heliFilter = context.createBiquadFilter(); heliFilter.type = 'lowpass'; heliFilter.frequency.value = 260;
-  const heliNoiseGain = context.createGain(); heliNoiseGain.gain.value = .16;
-  heliNoise.connect(heliFilter); heliFilter.connect(heliNoiseGain); heliNoiseGain.connect(heliGain); heliNoise.start();
-
-  engineAudio = { context, master, planeGain, heliGain };
-  syncAircraftAudio();
+  if (entryAudio.state === 'suspended') void entryAudio.resume().then(() => {
+    for (const type of pendingEntryCues.splice(0)) playEntryCue(type);
+  });
+  else for (const type of pendingEntryCues.splice(0)) playEntryCue(type);
+}
+function radioCallout(text: string) {
+  if (!('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const call = new SpeechSynthesisUtterance(text);
+  call.rate = .88; call.pitch = .82; call.volume = .85;
+  const voices = window.speechSynthesis.getVoices();
+  const voice = voices.find(v => /^en(-|_)?(GB|IN)/i.test(v.lang)) || voices.find(v => /^en/i.test(v.lang));
+  if (voice) call.voice = voice;
+  window.speechSynthesis.speak(call);
 }
 
 let lastHud = 0;
@@ -256,7 +236,7 @@ function addPlane(kind: Kind) {
     p.heading = 270;
   }
   planes.push(p);
-  startAircraftAudio(); syncAircraftAudio();
+  playEntryCue(type);
   updateHud(true); message(p.callsign + ' checking in. Aircraft is moving — tap to select and drag to vector.');
 }
 class TowerScene extends Phaser.Scene {
