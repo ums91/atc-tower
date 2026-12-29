@@ -52,6 +52,7 @@ function runSequence() {
 let entryAudio: AudioContext | null = null;
 const pendingEntryCues: string[] = [];
 function playEntryCue(type: string) {
+  if (type !== 'HELI') return;
   if (!entryAudio || entryAudio.state !== 'running') { pendingEntryCues.push(type); return; }
   const ctx = entryAudio, now = ctx.currentTime;
   const osc = ctx.createOscillator(), gain = ctx.createGain(), filter = ctx.createBiquadFilter();
@@ -489,6 +490,7 @@ class TowerScene extends Phaser.Scene {
     if (reachesRunway) {
       runwayOwner = p.id;
       p.status = p.kind === 'ARRIVAL' ? 'CLEARED TO LAND' : 'TAXI TO RUNWAY';
+      if (p.kind === 'ARRIVAL') radioCallout(p.callsign + ', cleared to land.');
       if (p.kind === 'ARRIVAL') p.speed = Math.min(p.speed, .72); else p.speed = Math.min(p.speed, .9);
     } else {
       // A manually drawn route is authoritative: do not hand control back to
@@ -502,7 +504,6 @@ class TowerScene extends Phaser.Scene {
   isRunway(p: Point) { return p.x >= runway.x && p.x <= runway.x + runway.w && p.y >= runway.y - 9 && p.y <= runway.y + runway.h + 9; }
   update(time: number, delta: number) {
     if (paused || gameOver) return;
-    syncAircraftAudio();
     this.lastSpawn += delta;
     if (this.lastSpawn > Math.max(9000, 19000 - (level() - 1) * 2000) && planes.filter(p => p.status !== 'PARKED').length < 7) { addPlane(Math.random() < .72 ? 'ARRIVAL' : 'DEPARTURE'); this.lastSpawn = 0; }
     const dt = Math.min(delta / 16.67, 2);
