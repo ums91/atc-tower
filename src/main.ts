@@ -192,7 +192,7 @@ function updateHud(force = false) {
       '<div><small>ALTITUDE</small><b>' + (p.kind === 'ARRIVAL' && !p.landed ? fl(p.altitude) : 'GROUND') + '</b></div>' +
       (p.kind === 'ARRIVAL' ? '<div><small>LANDING LIGHTS</small><b>' + (p.landingLights ? 'ON' : 'OFF') + '</b></div><div><small>PAPI</small><b>' + papiReadout(p) + '</b></div>' : '') + '</div>' +
       '<p class="selection-help">Drag from the aircraft to vector it. Adjust speed with the slider; use AUTO ROUTE for a standard approach or taxi clearance.</p>' +
-      '<button class="action-btn" id="auto-route">' + (p.type === 'HELI' ? 'ROUTE TO HELIPAD' : 'AUTO ROUTE TO RUNWAY') + '</button>' +
+      '<button class="action-btn" id="auto-route">' + (p.type === 'HELI' ? (p.status === 'AT HELIPAD' ? 'CLEAR HELICOPTER FOR TAKEOFF' : 'ROUTE TO HELIPAD') : 'AUTO ROUTE TO RUNWAY') + '</button>' +
       (p.kind === 'ARRIVAL' && !p.landed ? '<button class="action-btn" data-hold>' + (p.hold && p.status === 'HOLDING' ? 'EXIT HOLD' : 'HOLD HERE') + '</button>' +
         '<div style="display:flex;gap:6px">' + [4000, 6000, 8000, 10000].map(v => '<button class="action-btn" style="flex:1;opacity:' + (p.level === v ? 1 : .6) + '" data-fl="' + v + '">' + fl(v) + '</button>').join('') + '</div>' : '')
     : '<div class="empty-selection">Select an aircraft on the map or in the traffic list to issue instructions.</div>';
