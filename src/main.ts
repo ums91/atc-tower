@@ -334,6 +334,11 @@ class TowerScene extends Phaser.Scene {
   }
   autoRoute() {
     const p = selectedPlane(); if (!p || gameOver) return;
+    if (p.type === 'HELI' && p.landed && p.status === 'AT HELIPAD') {
+      p.status = 'VERTICAL TAKEOFF'; p.altitude = 0; p.speed = 0;
+      message(p.callsign + ', cleared for vertical takeoff from helipad H' + ((p.pad ?? 0) + 1) + '.');
+      updateHud(true); this.draw(); return;
+    }
     if (locked(p)) { message(p.callsign + ' is on an automatic sequence. No new clearance needed.'); return; }
     if (p.type === 'HELI') {
       const i = [0, 1].find(n => padFree(n, p));
@@ -530,8 +535,18 @@ class TowerScene extends Phaser.Scene {
       if (p.status === 'VERTICAL LANDING') {
         p.altitude = Math.max(0, p.altitude - 4 * dt);
         if (!p.altitude) {
-          p.status = 'PARKED'; award(150); message(p.callsign + ' touched down on helipad H' + (p.pad! + 1) + '.');
-          this.time.delayedCall(6000, () => {
+          p.status = 'AT HELIPAD'; p.speed = 0; award(150);
+          message(p.callsign + ' landed on helipad H' + ((p.pad ?? 0) + 1) + '. Select it and use AUTO ROUTE for departure.');
+          updateHud(true);
+        }
+        continue;
+      }
+      if (p.status === 'VERTICAL TAKEOFF') {
+        p.altitude = Math.min(900, p.altitude + 5 * dt);
+        if (p.altitude >= 900) {
+          p.status = 'DEPARTED'; award(100);
+          message(p.callsign + ' lifted off from helipad H' + ((p.pad ?? 0) + 1) + '. Helicopter departure complete.');
+          this.time.delayedCall(2500, () => {
             const i = planes.indexOf(p); if (i < 0) return;
             planes.splice(i, 1); if (selectedId === p.id) selectedId = null; updateHud(true); this.draw();
           });
@@ -785,7 +800,7 @@ class TowerScene extends Phaser.Scene {
         }
         if (t > 450 && t < 560) { g.fillStyle(0xff3030, .95); g.fillCircle(p.x, p.y, 7); }
       }
-      const sh = p.heading * Math.PI / 180, off = p.status === 'VERTICAL LANDING' || p.status === 'PARKED' ? 2 + p.altitude / 30 : 5 + Math.min(14, p.altitude / 600);
+      const sh = p.heading * Math.PI / 180, off = p.status === 'VERTICAL LANDING' || p.status === 'VERTICAL TAKEOFF' || p.status === 'PARKED' || p.status === 'AT HELIPAD' ? 2 + p.altitude / 30 : 5 + Math.min(14, p.altitude / 600);
       g.fillStyle(0x000000, .22); g.fillTriangle(p.x + off + Math.cos(sh) * 18, p.y + off + Math.sin(sh) * 18, p.x + off - Math.sin(sh) * 17, p.y + off + Math.cos(sh) * 17, p.x + off + Math.sin(sh) * 17, p.y + off - Math.cos(sh) * 17);
       // Top-down aircraft silhouette: nose, swept wings, fuselage and tail, rotated to heading.
       const a = p.heading * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
@@ -827,6 +842,16 @@ class TowerScene extends Phaser.Scene {
       text.setPosition(x, y).setFontSize(size).setColor(color).setText(t).setVisible(true);
     };
     label('FINAL APPROACH', 205, 213, 9, '#9bc6b8'); label('PAPI', 456, 168, 9, '#f3d7b6'); label('13', 395, 230, 14, '#f3efdb'); label('31', 862, 230, 14, '#f3efdb'); label('RWY 13 / 31', 560, 295, 12, '#e8e4cf'); label('TERMINAL', 145, 470, 13);
+    for (const p of planes) {
+      if (p.status === 'CLEARED TO LAND') {
+        const west = p.x < runway.x + runway.w / 2, fix = approachFix(west);
+        label('CLEARED TO LAND · ' + p.callsign, fix.x, fix.y - 28, 11, '#ffe28a');
+      } else if (p.status === 'TAKEOFF ROLL') {
+        label('CLEARED FOR TAKEOFF · ' + p.callsign, runway.x + runway.w / 2 - 105, runway.y + runway.h + 24, 11, '#8dffb2');
+      } else if (p.status === 'VERTICAL TAKEOFF') {
+        label('CLEARED FOR TAKEOFF · ' + p.callsign, pads[p.pad ?? 0].x - 78, pads[p.pad ?? 0].y - 38, 11, '#8dffb2');
+      }
+    }
     label('APRON / STANDS', 95, 535, 10, '#9db7ac'); label('APPROACH SECTOR', 55, 55, 11, '#7ea99c');
     label('KASHMIR VALLEY', 425, 48, 10, '#b0c4a2'); label('HANGARS', 765, 535, 9, '#c3d0c1');
     label('N', 940, 42, 13); label('SXR · CONTROL ZONE', 730, 555, 11, '#83a99c');
