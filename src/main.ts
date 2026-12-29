@@ -47,6 +47,69 @@ function runSequence() {
     message(p.callsign + ' Seq 1, cleared to land.');
   }
 }
+
+// Low-level procedural engine ambience. Audio starts after the first user gesture
+// (required by mobile browsers) and follows the aircraft currently in the scene.
+let engineAudio: {
+  context: AudioContext; master: GainNode; planeGain: GainNode; heliGain: GainNode;
+} | null = null;
+function syncAircraftAudio() {
+  const audio = engineAudio;
+  if (!audio) return;
+  const moving = planes.filter(p => p.status !== 'PARKED');
+  const helicopters = moving.filter(p => p.type === 'HELI').length;
+  const fixedWing = moving.length - helicopters;
+  const now = audio.context.currentTime;
+  audio.planeGain.gain.setTargetAtTime(fixedWing ? Math.min(.095, .035 + fixedWing * .012) : 0, now, .8);
+  audio.heliGain.gain.setTargetAtTime(helicopters ? Math.min(.14, .065 + helicopters * .018) : 0, now, .55);
+}
+function startAircraftAudio() {
+  if (engineAudio) {
+    if (engineAudio.context.state === 'suspended') void engineAudio.context.resume();
+    syncAircraftAudio(); return;
+  }
+  const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioContextClass) return;
+  const context = new AudioContextClass();
+  const master = context.createGain(); master.gain.value = .72; master.connect(context.destination);
+  const planeGain = context.createGain(); planeGain.gain.value = 0; planeGain.connect(master);
+  const heliGain = context.createGain(); heliGain.gain.value = 0; heliGain.connect(master);
+
+  // Jet/turboprop bed: deep turbine harmonics plus softly filtered broadband air rush.
+  for (const [frequency, volume] of [[48, .24], [96, .11], [143, .045]] as number[][]) {
+    const osc = context.createOscillator(), gain = context.createGain();
+    osc.type = 'sawtooth'; osc.frequency.value = frequency; gain.gain.value = volume;
+    osc.connect(gain); gain.connect(planeGain); osc.start();
+  }
+  const planeNoise = context.createBufferSource();
+  const noiseBuffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
+  const noiseData = noiseBuffer.getChannelData(0);
+  for (let i = 0; i < noiseData.length; i++) noiseData[i] = (Math.random() * 2 - 1) * .32;
+  planeNoise.buffer = noiseBuffer; planeNoise.loop = true;
+  const planeFilter = context.createBiquadFilter(); planeFilter.type = 'lowpass'; planeFilter.frequency.value = 520;
+  const planeNoiseGain = context.createGain(); planeNoiseGain.gain.value = .22;
+  planeNoise.connect(planeFilter); planeFilter.connect(planeNoiseGain); planeNoiseGain.connect(planeGain); planeNoise.start();
+
+  // Helicopter: weighty rotor throb, blade-pass pulse and a subdued engine whine.
+  for (const [frequency, volume] of [[34, .28], [68, .16], [102, .055]] as number[][]) {
+    const osc = context.createOscillator(), gain = context.createGain();
+    osc.type = 'sawtooth'; osc.frequency.value = frequency; gain.gain.value = volume;
+    osc.connect(gain); gain.connect(heliGain); osc.start();
+  }
+  const rotor = context.createOscillator(), rotorDepth = context.createGain();
+  rotor.type = 'sine'; rotor.frequency.value = 19; rotorDepth.gain.value = .38;
+  const rotorBase = context.createGain(); rotorBase.gain.value = .62;
+  rotor.connect(rotorDepth.gain); // subtle rotor-rate amplitude movement
+  rotorDepth.connect(rotorBase.gain); rotorBase.connect(heliGain); rotor.start();
+  const heliNoise = context.createBufferSource(); heliNoise.buffer = noiseBuffer; heliNoise.loop = true;
+  const heliFilter = context.createBiquadFilter(); heliFilter.type = 'lowpass'; heliFilter.frequency.value = 260;
+  const heliNoiseGain = context.createGain(); heliNoiseGain.gain.value = .16;
+  heliNoise.connect(heliFilter); heliFilter.connect(heliNoiseGain); heliNoiseGain.connect(heliGain); heliNoise.start();
+
+  engineAudio = { context, master, planeGain, heliGain };
+  syncAircraftAudio();
+}
+
 let lastHud = 0;
 let best = 0; try { best = Number(localStorage.getItem('atc-best')) || 0; } catch {}
 const level = () => 1 + Math.floor(safe / 4);
@@ -195,6 +258,7 @@ function addPlane(kind: Kind) {
     p.heading = 270;
   }
   planes.push(p);
+  startAircraftAudio(); syncAircraftAudio();
   updateHud(true); message(p.callsign + ' checking in. Aircraft is moving — tap to select and drag to vector.');
 }
 class TowerScene extends Phaser.Scene {
@@ -455,6 +519,7 @@ class TowerScene extends Phaser.Scene {
   isRunway(p: Point) { return p.x >= runway.x && p.x <= runway.x + runway.w && p.y >= runway.y - 9 && p.y <= runway.y + runway.h + 9; }
   update(time: number, delta: number) {
     if (paused || gameOver) return;
+    syncAircraftAudio();
     this.lastSpawn += delta;
     if (this.lastSpawn > Math.max(9000, 19000 - (level() - 1) * 2000) && planes.filter(p => p.status !== 'PARKED').length < 7) { addPlane(Math.random() < .72 ? 'ARRIVAL' : 'DEPARTURE'); this.lastSpawn = 0; }
     const dt = Math.min(delta / 16.67, 2);
@@ -777,6 +842,7 @@ const config: Phaser.Types.Core.GameConfig = {
   render: { antialias: true }, scene: [TowerScene]
 };
 new Phaser.Game(config);
+window.addEventListener('pointerdown', () => startAircraftAudio(), { once: true, passive: true });
 el('zoom-in').addEventListener('click', () => sceneRef.zoomBy(0.15));
 el('zoom-out').addEventListener('click', () => sceneRef.zoomBy(-0.15));
 el('zoom-reset').addEventListener('click', () => sceneRef.resetZoom());
