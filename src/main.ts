@@ -96,11 +96,9 @@ function startAircraftAudio() {
     osc.type = 'sawtooth'; osc.frequency.value = frequency; gain.gain.value = volume;
     osc.connect(gain); gain.connect(heliGain); osc.start();
   }
-  const rotor = context.createOscillator(), rotorDepth = context.createGain();
-  rotor.type = 'sine'; rotor.frequency.value = 19; rotorDepth.gain.value = .38;
-  const rotorBase = context.createGain(); rotorBase.gain.value = .62;
-  rotor.connect(rotorDepth.gain); // subtle rotor-rate amplitude movement
-  rotorDepth.connect(rotorBase.gain); rotorBase.connect(heliGain); rotor.start();
+  const rotor = context.createOscillator(), rotorPulse = context.createGain();
+  rotor.type = 'sine'; rotor.frequency.value = 19; rotorPulse.gain.value = .025;
+  rotor.connect(rotorPulse); rotorPulse.connect(heliGain); rotor.start();
   const heliNoise = context.createBufferSource(); heliNoise.buffer = noiseBuffer; heliNoise.loop = true;
   const heliFilter = context.createBiquadFilter(); heliFilter.type = 'lowpass'; heliFilter.frequency.value = 260;
   const heliNoiseGain = context.createGain(); heliNoiseGain.gain.value = .16;
