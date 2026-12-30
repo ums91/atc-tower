@@ -135,3 +135,15 @@ body{background:linear-gradient(180deg,#243d2a 0,#14251b 70%)}
 @media(max-width:560px){#quickbar b{display:none}}
 .game-panel:fullscreen .map-stage,.game-panel.immersive .map-stage{display:block}
 .game-panel:fullscreen #game-container,.game-panel.immersive #game-container{position:absolute;inset:0;width:auto;height:auto}
+
+.hud{position:absolute;top:8px;z-index:8;font:800 italic 15px 'Barlow Condensed';letter-spacing:1px;color:#fff;text-shadow:0 2px 0 #27451f,1px 0 #27451f,-1px 0 #27451f;pointer-events:none}
+#hud-landed{left:10px}#hud-best{right:58px}
+#toast{top:32px}
+.arcade{position:absolute;bottom:8px;z-index:8;width:42px;height:42px;border:0;background:none;color:#fff;font:800 18px Inter;text-shadow:0 2px 3px #0009;touch-action:manipulation}
+#ff-btn{left:4px}#pause2{right:4px}
+#ff-btn.on{color:#ffe28a}
+#game-container,.map-stage{background:#9ac474}
+.game-panel:fullscreen .panel-heading,.game-panel.immersive .panel-heading{display:none}
+.game-panel:fullscreen #game-container,.game-panel.immersive #game-container{max-height:none;min-height:0;aspect-ratio:auto}
+
+#storm-btn{left:50px}#storm-btn.on{background:#1b2a44cc;border-radius:12px}

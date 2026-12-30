@@ -6,7 +6,7 @@ type Point = { x: number; y: number };
 type Plane = {
   id: string; callsign: string; kind: Kind; x: number; y: number;
   heading: number; speed: number; status: string; color: number;
-  route: Point[]; vector?: Point[]; vectorOrigin?: Point; landingLights?: boolean; landed?: boolean; selected?: boolean; taxiHold?: boolean; statusBeforeTaxiHold?: string; altitude: number; speedMultiplier: number; stand?: number; noCapture?: boolean; type: string; pad?: number; hold?: { x: number; y: number; a: number }; level?: number;
+  route: Point[]; vector?: Point[]; vectorOrigin?: Point; landingLights?: boolean; landed?: boolean; selected?: boolean; taxiHold?: boolean; statusBeforeTaxiHold?: string; altitude: number; speedMultiplier: number; stand?: number; noCapture?: boolean; type: string; fuel?: number; rough?: boolean; pad?: number; hold?: { x: number; y: number; a: number }; level?: number;
 };
 const W = 1000, H = 620;
 const runway = { x: 390, y: 205, w: 500, h: 72 };
@@ -91,6 +91,12 @@ function radioCallout(text: string) {
 }
 
 let lastHud = 0;
+let fast = 1, fuelTimer = 0;
+// Weather cycles every five landings: clear, night, storm.
+let forcedStorm = false;
+const isStorm = () => forcedStorm || safe % 15 >= 10;
+const isNight = () => !isStorm() && safe % 15 >= 5;
+const cells = [{ x: 150, y: 120, v: .22, r: 62 }, { x: 640, y: 440, v: .16, r: 75 }, { x: 900, y: 200, v: .28, r: 52 }];
 let best = 0; try { best = Number(localStorage.getItem('atc-best')) || 0; } catch {}
 let toastTimer = 0, lastToast = '';
 function toast(text: string) {
@@ -183,6 +189,8 @@ function papiReadout(p: Plane) {
 }
 function updateHud(force = false) {
   syncQuickbar();
+  el('hud-landed').textContent = 'LANDED ' + String(safe).padStart(3, '0');
+  el('hud-best').textContent = 'HIGH SCORE ' + String(best).padStart(5, '0');
   const activePlanes = planes.filter(p => p.status !== 'PARKED');
   const now = performance.now();
   if (!force && now - lastHud < 250) return;
@@ -297,52 +305,20 @@ class TowerScene extends Phaser.Scene {
     return (eastbound || westbound) && Math.abs(p.y - (runway.y + runway.h / 2)) <= 10 && toGo >= -40 && toGo <= 320;
   }
   paintTerrain() {
-    const g = this.add.graphics().setDepth(-1);
-    g.fillGradientStyle(0x3f7a4a, 0x4c8a4c, 0x7ba653, 0x5f944a, 1); g.fillRect(-400, -300, W + 800, H + 600);
-    const rnd = new Phaser.Math.RandomDataGenerator(['visr']);
-    // Patchwork fields, including saffron and mustard.
-    const crops = [0x86ad4f, 0xa9b857, 0xc7b45a, 0x6f9a45, 0x8d78a8, 0xb59a62];
-    for (let x = 0; x < W; x += 62) for (let y = 8; y < H; y += 46) { g.fillStyle(rnd.pick(crops), .38); g.fillRoundedRect(x + rnd.between(0, 8), y, 56, 40, 4); }
-    // Country roads with a few vehicles.
-    for (const pts of [[-30, 95, 240, 70, 480, 100, 760, 60, 1030, 90], [975, -30, 960, 200, 985, 420, 965, 660]]) {
-      const road = new Phaser.Curves.Spline(pts).getPoints(60);
-      g.lineStyle(11, 0xcfc6a8, .9); g.strokePoints(road); g.lineStyle(7, 0x6b6f72, 1); g.strokePoints(road);
-      for (let i = 6; i < road.length; i += 13) { g.fillStyle(rnd.pick([0xe4574c, 0xf2f2f2, 0x4f8fd6, 0xf0c04a]), 1); g.fillCircle(road[i].x, road[i].y, 3); }
+    const g = this.add.graphics().setDepth(-1), rnd = new Phaser.Math.RandomDataGenerator(['meadow']);
+    g.fillStyle(0x9ac474, 1); g.fillRect(-400, -300, W + 800, H + 600);
+    for (const [x, y, w, k] of [[230, 140, 560, 0xa3cb7c], [760, 470, 620, 0x93bd6e], [520, 300, 900, 0x9fc878]]) { g.fillStyle(k!, .55); g.fillEllipse(x!, y!, w!, w! * .5); }
+    for (const [x, y, w, t, k] of [[60, 200, 46, 90, 0xd9b872], [930, 150, 100, 42, 0x7faa55], [470, 600, 110, 34, 0xd9b872]]) {
+      g.fillStyle(0x000000, .12); g.fillRoundedRect(x! + 4, y! + 5, w!, t!, 5); g.fillStyle(k!, 1); g.fillRoundedRect(x!, y!, w!, t!, 5);
     }
-    for (const [cx, cy0] of [[60, 130], [280, 105], [620, 95], [900, 110], [975, 590], [30, 605], [395, 600]]) {
-      for (let i = 0; i < 40; i++) {
-        const x = cx! + rnd.between(-48, 48), y = cy0! + rnd.between(-22, 22), r = rnd.between(5, 9);
-        g.fillStyle(0x0f2a18, .3); g.fillCircle(x + 3, y + 4, r); g.fillStyle(rnd.pick([0x1f5c33, 0x2f7a3d, 0x3d8c46]), 1); g.fillCircle(x, y, r); g.fillStyle(0x8fd070, .35); g.fillCircle(x - 2, y - 2, r / 2);
-      }
-    }
-    for (const [vx, vy] of [[95, 185], [240, 285], [720, 120], [975, 420]]) for (let i = 0; i < 16; i++) {
-      const x = vx! + (i % 4) * 17 + rnd.between(-3, 3), y = vy! + Math.floor(i / 4) * 14;
-      g.fillStyle(0x000000, .22); g.fillRect(x + 3, y + 3, 12, 9); g.fillStyle(rnd.pick([0xd9534a, 0xe8913f, 0x5b86b5, 0xf1e6cf]), 1); g.fillRect(x, y, 12, 9); g.fillStyle(0xffffff, .3); g.fillRect(x, y, 12, 4);
-    }
-    g.fillStyle(0x3f9b4b, 1); g.fillRect(150, 110, 78, 46); g.lineStyle(1.5, 0xffffff, .8); g.strokeRect(153, 113, 72, 40); g.lineBetween(189, 113, 189, 153); g.strokeCircle(189, 133, 8);
-    // Winding river and a lake.
-    const river = new Phaser.Curves.Spline([-30, 300, 150, 325, 300, 160, 520, 140, 700, 175, 850, 130, 1030, 160]).getPoints(90);
-    g.lineStyle(24, 0xd8cf9c, .9); g.strokePoints(river); g.lineStyle(17, 0x2f82ad, 1); g.strokePoints(river); g.lineStyle(3, 0x9fdcef, .6); g.strokePoints(river);
-    g.fillStyle(0xd8cf9c, 1); g.fillEllipse(540, 545, 196, 92); g.fillStyle(0x2b7fae, 1); g.fillEllipse(540, 545, 182, 80); g.fillStyle(0x8fd3ea, .35); g.fillEllipse(515, 532, 90, 24);
-    // Airfield.
-    g.fillStyle(0x6fae55, .95); g.fillRoundedRect(335, 165, 610, 190, 24); g.fillRoundedRect(45, 335, 325, 245, 18); g.fillRoundedRect(590, 310, 350, 250, 18);
-    const airfield = (x: number, y: number) => (x > 330 && x < 950 && y > 160 && y < 320) || (x < 375 && y > 325) || (x > 585 && x < 945 && y > 305 && y < 565) || (x > 430 && x < 650 && y > 495);
-    // Chinar and pine groves, and village rooftops.
-    for (let i = 0; i < 420; i++) {
-      const x = rnd.between(8, W - 8), y = rnd.between(10, H - 8); if (airfield(x, y)) continue;
-      g.fillStyle(0x1d3b26, .35); g.fillEllipse(x + 3, y + 4, 11, 7);
-      g.fillStyle(rnd.pick([0x2e6b38, 0x3f8a45, 0x25593a, 0xb8632f]), 1); g.fillCircle(x, y, rnd.between(3, 6));
-    }
-    // Orchard rows and field boundaries add texture beyond the airport perimeter.
-    g.lineStyle(1, 0x315c35, .48);
-    for (let row = 0; row < 9; row++) { const y = 365 + row * 25; g.beginPath(); g.moveTo(8, y); g.lineTo(320, y - 18); g.strokePath(); }
-    for (let row = 0; row < 7; row++) { const y = 175 + row * 30; g.beginPath(); g.moveTo(8, y); g.lineTo(300, y + 15); g.strokePath(); }
-    // Small reflective irrigation channels through the farmland.
-    g.lineStyle(2, 0x8ac6b0, .42); g.beginPath(); g.moveTo(35, 520); g.lineTo(130, 485); g.lineTo(205, 505); g.lineTo(300, 470); g.strokePath();
-    for (let i = 0; i < 45; i++) {
-      const x = rnd.pick([95, 250, 430, 965]) + rnd.between(-35, 35), y = rnd.pick([180, 300, 420]) + rnd.between(-25, 25); if (airfield(x, y)) continue;
-      g.fillStyle(0xf1e6cf, 1); g.fillRect(x, y, 10, 7); g.fillStyle(rnd.pick([0xb5473a, 0x8a5a44, 0x4f6f8f]), 1); g.fillTriangle(x - 2, y, x + 5, y - 6, x + 12, y);
-    }
+    g.fillStyle(0xe6d9a8, 1); g.fillEllipse(540, 548, 194, 90); g.fillStyle(0x6ab4d6, 1); g.fillEllipse(540, 548, 178, 76); g.fillStyle(0xffffff, .3); g.fillEllipse(512, 535, 70, 16);
+    // Rounded woodland framing the map edges.
+    const clump = (x: number, y: number) => {
+      const r = rnd.between(14, 26);
+      g.fillStyle(0x000000, .13); g.fillCircle(x + 6, y + 8, r); g.fillStyle(0x6f9a45, 1); g.fillCircle(x, y, r); g.fillStyle(0x83ad54, 1); g.fillCircle(x - 4, y - 5, r * .6);
+    };
+    for (let x = 0; x <= W; x += 26) { if (x < 300 || x > 700) clump(x, rnd.between(-6, 34)); if (x < 330 || x > 880) clump(x, H - rnd.between(-6, 30)); }
+    for (let y = 40; y < H; y += 28) { if (y < 150 || y > 440) { clump(rnd.between(-4, 26), y); clump(W - rnd.between(-4, 26), y); } }
   }
   create() {
     this.paintTerrain();
@@ -351,7 +327,7 @@ class TowerScene extends Phaser.Scene {
       cloud.fillStyle(0xffffff, .07); for (const [dx, dy, r] of [[0, 0, 34], [30, -10, 26], [-32, 4, 24], [55, 6, 18]]) cloud.fillCircle(dx!, dy!, r!);
       this.tweens.add({ targets: cloud, x: x! + 1200, duration: 150000 / k!, repeat: -1, onRepeat: () => cloud.setX(-150) });
     }
-    sceneRef = this; this.graphics = this.add.graphics();
+    sceneRef = this; this.graphics = this.add.graphics(); this.night = this.add.graphics().setDepth(4);
     this.input.addPointer(1);
     this.cameras.main.setBounds(0, 0, W, H);
     this.input.on('wheel', (_pointer: Phaser.Input.Pointer, _objects: Phaser.GameObjects.GameObject[], _dx: number, dy: number) => {
@@ -360,7 +336,7 @@ class TowerScene extends Phaser.Scene {
     this.cameras.main.setBounds(0, 0, W, H);
     this.game.canvas.addEventListener('touchstart', () => this.scale.updateBounds(), { capture: true, passive: true });
     this.game.canvas.addEventListener('touchcancel', () => { this.drawing = null; this.pressedPlane = null; this.panFrom = null; this.pinchDistance = 0; });
-    new ResizeObserver(() => this.scale.refresh()).observe(el('game-container'));
+    new ResizeObserver(() => { this.scale.getParentBounds(); this.scale.refresh(); }).observe(el('game-container'));
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => this.pointerDown(pointer));
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => this.pointerMove(pointer));
     this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => this.pointerUp(pointer));
@@ -373,6 +349,7 @@ class TowerScene extends Phaser.Scene {
     const pt = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
     return { x: pt.x, y: pt.y };
   }
+  night!: Phaser.GameObjects.Graphics;
   panFrom: { x: number; y: number; sx: number; sy: number } | null = null;
   zoomBy(amount: number) { this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom + amount, 1, 2.4)); }
   resetZoom() { this.cameras.main.setZoom(1); this.cameras.main.centerOn(W / 2, H / 2); }
@@ -580,15 +557,36 @@ class TowerScene extends Phaser.Scene {
   isRunway(p: Point) { return p.x >= runway.x && p.x <= runway.x + runway.w && p.y >= runway.y - 9 && p.y <= runway.y + runway.h + 9; }
   update(time: number, delta: number) {
     if (paused || gameOver) return;
-    this.lastSpawn += delta;
+    this.lastSpawn += delta * fast;
     if (this.lastSpawn > Math.max(9000, 19000 - (level() - 1) * 2000) && planes.filter(p => p.status !== 'PARKED').length < 7) { addPlane(Math.random() < .72 ? 'ARRIVAL' : 'DEPARTURE'); this.lastSpawn = 0; }
-    const dt = Math.min(delta / 16.67, 2);
+    const dt = Math.min(delta / 16.67, 2) * fast;
+    // Now and then an arrival declares low fuel and needs priority.
+    fuelTimer += delta * fast;
+    if (isStorm()) for (const k of cells) { k.x += k.v * dt; if (k.x > W + k.r) { k.x = -k.r; k.y = 80 + Math.random() * 460; } }
+    if (fuelTimer > 45000) {
+      const low = planes.find(q => q.kind === 'ARRIVAL' && !q.landed && q.fuel === undefined);
+      if (low) { fuelTimer = 0; low.fuel = 90; message('MAYDAY ' + low.callsign + ': low fuel. Land within 90 seconds.'); }
+    }
     for (const p of [...planes]) {
       // Keep the aircraft at its route-drawing anchor until the controller lifts
       // their finger; this prevents the path origin drifting during a long swipe.
       if (this.drawingPlaneId === p.id) continue;
       // Automatic final capture: an arrival aligned with the runway, on the correct
       // heading and within 250 map units gets landing lights and a straight-in approach.
+      if (p.fuel !== undefined) {
+        if (p.landed) { p.fuel = undefined; score += 200; message(p.callsign + ' down safely. Priority bonus +200.'); }
+        else if ((p.fuel -= delta * fast / 1000) <= 0) {
+          p.fuel = undefined; score = Math.max(0, score - 150); streak = 0;
+          message(p.callsign + ' diverted, out of holding fuel. −150 points.');
+          this.time.delayedCall(0, () => { const i = planes.indexOf(p); if (i < 0 || p.landed) return; leaveSequence(p); planes.splice(i, 1); if (selectedId === p.id) selectedId = null; updateHud(true); });
+        }
+      }
+      if (isStorm() && p.kind === 'ARRIVAL' && !p.landed) {
+        const cell = cells.find(k => Math.hypot(p.x - k.x, p.y - k.y) < k.r);
+        if (cell) { p.x += cell.v * dt; p.y += Math.sin(this.time.now / 130) * .7 * dt; }
+        if (cell && !p.rough) { score = Math.max(0, score - 25); streak = 0; message(p.callsign + ' in severe turbulence! Steer clear of storm cells. −25'); }
+        p.rough = !!cell;
+      }
       if (p.status === 'VERTICAL LANDING') {
         p.altitude = Math.max(0, p.altitude - 4 * dt);
         if (!p.altitude) {
@@ -844,7 +842,7 @@ class TowerScene extends Phaser.Scene {
     for (const p of planes) {
       // Show only the part of the path still to be flown.
       if (p.route.length) {
-        g.lineStyle(p.selected ? 3 : 2, p.color, p.selected ? .9 : .42);
+        g.lineStyle(p.selected ? 4 : 2.5, 0xffffff, p.selected ? .95 : .7);
         let from = { x: p.x, y: p.y };
         for (const pt of p.route) { g.lineBetween(from.x, from.y, pt.x, pt.y); from = pt; }
       }
@@ -912,7 +910,30 @@ class TowerScene extends Phaser.Scene {
     label('APRON / STANDS', 95, 535, 10, '#9db7ac'); label('APPROACH SECTOR', 55, 55, 11, '#7ea99c');
     label('KASHMIR VALLEY', 425, 48, 10, '#b0c4a2'); label('HANGARS', 765, 535, 9, '#c3d0c1');
     label('N', 940, 42, 13); label('SXR · CONTROL ZONE', 730, 555, 11, '#83a99c');
-    for (const p of planes) label(p.callsign + (p.kind === 'ARRIVAL' && !p.landed ? ' ' + fl(p.altitude) : '') + seqTag(p), p.x + 17, p.y - 18, 11, p.selected ? '#ffe28a' : '#edf5e9');
+    this.night.clear();
+    if (isNight()) {
+      this.night.fillStyle(0x061233, .5); this.night.fillRect(-400, -300, W + 800, H + 600);
+      for (const p of planes) if (p.status !== 'PARKED') {
+        const a = p.heading * Math.PI / 180;
+        this.night.fillStyle(0xfff3b0, .2); this.night.fillTriangle(p.x, p.y, p.x + Math.cos(a - .3) * 70, p.y + Math.sin(a - .3) * 70, p.x + Math.cos(a + .3) * 70, p.y + Math.sin(a + .3) * 70);
+        this.night.fillStyle(0xffffff, .95); this.night.fillCircle(p.x, p.y, 2.5);
+      }
+      for (let x = runway.x + 10; x < runway.x + runway.w; x += 30) for (const y of [runway.y, runway.y + runway.h]) { this.night.fillStyle(0xffe9a0, 1); this.night.fillCircle(x, y, 2.5); }
+    }
+    if (isStorm()) {
+      const n = this.night, t = this.time.now;
+      n.fillStyle(0x1b2a44, .36); n.fillRect(-400, -300, W + 800, H + 600);
+      for (const k of cells) {
+        n.fillStyle(0x2b3550, .42); n.fillCircle(k.x, k.y, k.r);
+        for (let i = 0; i < 6; i++) { n.fillStyle(0x9aa6bd, .2); n.fillCircle(k.x + Math.cos(i + t / 2500) * k.r * .65, k.y + Math.sin(i + t / 2500) * k.r * .5, k.r * .45); }
+        n.lineStyle(2, 0xff9f43, .5 + .3 * Math.sin(t / 250)); n.strokeCircle(k.x, k.y, k.r);
+      }
+      n.lineStyle(1.2, 0xcfe4ff, .5);
+      for (let i = 0; i < 140; i++) { const x = (i * 137 + t * .12) % (W + 40) - 20, y = (i * 89 + t * .55) % (H + 40) - 20; n.lineBetween(x, y, x - 4, y - 13); }
+      if (t % 6500 < 90 || (t % 6500 > 180 && t % 6500 < 240)) { n.fillStyle(0xffffff, .45); n.fillRect(-400, -300, W + 800, H + 600); }
+    }
+    for (const p of planes) if (p.fuel !== undefined) { this.night.lineStyle(3, 0xff3b30, .5 + .5 * Math.sin(this.time.now / 150)); this.night.strokeCircle(p.x, p.y, 27); }
+    for (const p of planes) label((p.fuel !== undefined ? '⚠ ' + Math.ceil(p.fuel) + 's ' : '') + p.callsign + (p.kind === 'ARRIVAL' && !p.landed ? ' ' + fl(p.altitude) : '') + seqTag(p), p.x + 17, p.y - 18, 11, p.selected ? '#ffe28a' : '#edf5e9');
     this.labels.slice(used).forEach(t => t.setVisible(false));
   }
 }
@@ -922,6 +943,12 @@ const config: Phaser.Types.Core.GameConfig = {
   render: { antialias: true }, scene: [TowerScene]
 };
 new Phaser.Game(config);
+el('ff-btn').addEventListener('click', () => { fast = fast === 1 ? 2 : 1; el('ff-btn').classList.toggle('on', fast === 2); });
+el('storm-btn').addEventListener('click', () => {
+  forcedStorm = !forcedStorm; el('storm-btn').classList.toggle('on', forcedStorm);
+  message(forcedStorm ? 'Storm warning! Keep arrivals out of the orange rings.' : 'Storm mode off.');
+});
+el('pause2').addEventListener('click', () => el('pause-btn').click());
 el('quickbar').addEventListener('pointerdown', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-q]'); if (b) { e.preventDefault(); command(b.dataset.q!); } });
 window.addEventListener('pointerdown', () => startAircraftAudio(), { once: true, passive: true });
 el('zoom-in').addEventListener('click', () => sceneRef.zoomBy(0.15));
