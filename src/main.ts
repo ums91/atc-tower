@@ -92,6 +92,41 @@ function radioCallout(text: string) {
 
 let lastHud = 0;
 let best = 0; try { best = Number(localStorage.getItem('atc-best')) || 0; } catch {}
+let toastTimer = 0, lastToast = '';
+function toast(text: string) {
+  if (text === lastToast) return;
+  lastToast = text;
+  const t = document.getElementById('toast'); if (!t) return;
+  t.textContent = text; t.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = window.setTimeout(() => { t.classList.remove('on'); lastToast = ''; }, 2600);
+}
+function syncQuickbar() {
+  const bar = document.getElementById('quickbar'); if (!bar) return;
+  const p = selectedPlane();
+  bar.hidden = !p || gameOver || p.status === 'PARKED' || (locked(p) && p.status !== 'AT HELIPAD');
+  if (!p || bar.hidden) return;
+  el('q-name').textContent = p.callsign;
+  bar.querySelectorAll<HTMLButtonElement>('button').forEach(b => {
+    const q = b.dataset.q!;
+    b.hidden = p.status === 'AT HELIPAD' && q !== 'land';
+    if (q === 'land') b.textContent = p.status === 'AT HELIPAD' ? 'TAKE OFF' : 'LAND';
+    if (q === 'hold') b.textContent = p.status === 'HOLDING' ? 'RESUME' : 'HOLD';
+  });
+}
+function command(action: string) {
+  const p = selectedPlane(); if (!p || gameOver) return;
+  if (action === 'land') { sceneRef.autoRoute(); return; }
+  if (p.landed || p.kind !== 'ARRIVAL') return;
+  if (action === 'hold') {
+    if (p.status === 'HOLDING') { p.hold = undefined; p.status = 'INBOUND · CONTINUE'; message(p.callsign + ' leaving the hold.'); }
+    else { leaveSequence(p); p.pad = undefined; orbit(p); p.status = 'HOLDING'; p.speed = .6; message(p.callsign + ' holding at present position.'); }
+  } else {
+    if (p.status === 'CLEARED TO LAND' || p.status === 'SEQUENCED') { message(p.callsign + ' is on approach. Hold before changing level.'); return; }
+    p.level = Phaser.Math.Clamp((p.level ?? Math.round(p.altitude / 2000) * 2000) + (action === 'up' ? 2000 : -2000), 4000, 10000);
+    message(p.callsign + ' cleared to ' + fl(p.level) + '.');
+  }
+  updateHud(true);
+}
 const level = () => 1 + Math.floor(safe / 4);
 const onGround = (p: Plane) => !!p.landed || p.kind === 'DEPARTURE';
 // Ground traffic is sequenced automatically, so the controller only vectors airborne arrivals.
@@ -130,7 +165,7 @@ function showIncident(a: Plane, b: Plane) {
   el('tower-status').textContent = 'COLLISION';
 }
 
-function message(text: string) { el('message').textContent = text; }
+function message(text: string) { toast(text); el('message').textContent = text; }
 function selectedPlane() { return planes.find(p => p.id === selectedId); }
 function arrivalOnFinal(exceptId?: string) {
   return planes.some(p => p.id !== exceptId && p.kind === 'ARRIVAL' && !p.landed && p.status === 'CLEARED TO LAND');
@@ -147,6 +182,7 @@ function papiReadout(p: Plane) {
   return diff > 1200 ? '4 WHITE · HIGH' : diff > 350 ? '3 WHITE · 1 RED' : diff < -1200 ? '4 RED · LOW' : diff < -350 ? '1 WHITE · 3 RED' : '2 WHITE · 2 RED';
 }
 function updateHud(force = false) {
+  syncQuickbar();
   const activePlanes = planes.filter(p => p.status !== 'PARKED');
   const now = performance.now();
   if (!force && now - lastHud < 250) return;
@@ -273,6 +309,17 @@ class TowerScene extends Phaser.Scene {
       g.lineStyle(11, 0xcfc6a8, .9); g.strokePoints(road); g.lineStyle(7, 0x6b6f72, 1); g.strokePoints(road);
       for (let i = 6; i < road.length; i += 13) { g.fillStyle(rnd.pick([0xe4574c, 0xf2f2f2, 0x4f8fd6, 0xf0c04a]), 1); g.fillCircle(road[i].x, road[i].y, 3); }
     }
+    for (const [cx, cy0] of [[60, 130], [280, 105], [620, 95], [900, 110], [975, 590], [30, 605], [395, 600]]) {
+      for (let i = 0; i < 40; i++) {
+        const x = cx! + rnd.between(-48, 48), y = cy0! + rnd.between(-22, 22), r = rnd.between(5, 9);
+        g.fillStyle(0x0f2a18, .3); g.fillCircle(x + 3, y + 4, r); g.fillStyle(rnd.pick([0x1f5c33, 0x2f7a3d, 0x3d8c46]), 1); g.fillCircle(x, y, r); g.fillStyle(0x8fd070, .35); g.fillCircle(x - 2, y - 2, r / 2);
+      }
+    }
+    for (const [vx, vy] of [[95, 185], [240, 285], [720, 120], [975, 420]]) for (let i = 0; i < 16; i++) {
+      const x = vx! + (i % 4) * 17 + rnd.between(-3, 3), y = vy! + Math.floor(i / 4) * 14;
+      g.fillStyle(0x000000, .22); g.fillRect(x + 3, y + 3, 12, 9); g.fillStyle(rnd.pick([0xd9534a, 0xe8913f, 0x5b86b5, 0xf1e6cf]), 1); g.fillRect(x, y, 12, 9); g.fillStyle(0xffffff, .3); g.fillRect(x, y, 12, 4);
+    }
+    g.fillStyle(0x3f9b4b, 1); g.fillRect(150, 110, 78, 46); g.lineStyle(1.5, 0xffffff, .8); g.strokeRect(153, 113, 72, 40); g.lineBetween(189, 113, 189, 153); g.strokeCircle(189, 133, 8);
     // Winding river and a lake.
     const river = new Phaser.Curves.Spline([-30, 300, 150, 325, 300, 160, 520, 140, 700, 175, 850, 130, 1030, 160]).getPoints(90);
     g.lineStyle(24, 0xd8cf9c, .9); g.strokePoints(river); g.lineStyle(17, 0x2f82ad, 1); g.strokePoints(river); g.lineStyle(3, 0x9fdcef, .6); g.strokePoints(river);
@@ -286,9 +333,6 @@ class TowerScene extends Phaser.Scene {
       g.fillStyle(0x1d3b26, .35); g.fillEllipse(x + 3, y + 4, 11, 7);
       g.fillStyle(rnd.pick([0x2e6b38, 0x3f8a45, 0x25593a, 0xb8632f]), 1); g.fillCircle(x, y, rnd.between(3, 6));
     }
-    // Layered Himalayan foothills on the horizon, with snow highlights.
-    g.fillStyle(0x365b4b, .72); g.fillTriangle(-20, 150, 105, 18, 245, 150); g.fillTriangle(130, 155, 310, 5, 485, 155); g.fillTriangle(390, 150, 565, 28, 730, 150); g.fillTriangle(650, 155, 820, 12, 1015, 155);
-    g.fillStyle(0xd9e5d5, .72); g.fillTriangle(76, 48, 105, 18, 137, 49); g.fillTriangle(270, 39, 310, 5, 350, 40); g.fillTriangle(535, 50, 565, 28, 595, 50); g.fillTriangle(785, 42, 820, 12, 854, 42);
     // Orchard rows and field boundaries add texture beyond the airport perimeter.
     g.lineStyle(1, 0x315c35, .48);
     for (let row = 0; row < 9; row++) { const y = 365 + row * 25; g.beginPath(); g.moveTo(8, y); g.lineTo(320, y - 18); g.strokePath(); }
@@ -302,12 +346,21 @@ class TowerScene extends Phaser.Scene {
   }
   create() {
     this.paintTerrain();
+    for (const [x, y, k] of [[120, 90, 1.2], [480, 420, 1], [820, 200, 1.4], [300, 560, .9]]) {
+      const cloud = this.add.graphics({ x: x!, y: y! }).setDepth(4).setScale(k!);
+      cloud.fillStyle(0xffffff, .07); for (const [dx, dy, r] of [[0, 0, 34], [30, -10, 26], [-32, 4, 24], [55, 6, 18]]) cloud.fillCircle(dx!, dy!, r!);
+      this.tweens.add({ targets: cloud, x: x! + 1200, duration: 150000 / k!, repeat: -1, onRepeat: () => cloud.setX(-150) });
+    }
     sceneRef = this; this.graphics = this.add.graphics();
     this.input.addPointer(1);
     this.cameras.main.setBounds(0, 0, W, H);
     this.input.on('wheel', (_pointer: Phaser.Input.Pointer, _objects: Phaser.GameObjects.GameObject[], _dx: number, dy: number) => {
-      this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom - dy * 0.001, 0.8, 2.1));
+      this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom - dy * 0.001, 1, 2.4));
     });
+    this.cameras.main.setBounds(0, 0, W, H);
+    this.game.canvas.addEventListener('touchstart', () => this.scale.updateBounds(), { capture: true, passive: true });
+    this.game.canvas.addEventListener('touchcancel', () => { this.drawing = null; this.pressedPlane = null; this.panFrom = null; this.pinchDistance = 0; });
+    new ResizeObserver(() => this.scale.refresh()).observe(el('game-container'));
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => this.pointerDown(pointer));
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => this.pointerMove(pointer));
     this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => this.pointerUp(pointer));
@@ -317,20 +370,11 @@ class TowerScene extends Phaser.Scene {
     this.draw();
   }
   worldPoint(pointer: Phaser.Input.Pointer): Point {
-    // Convert the browser's actual canvas coordinates into Phaser's logical
-    // game coordinates. Fullscreen and iOS viewport changes can leave
-    // Pointer.x/y scaled against the previous canvas dimensions.
-    const canvas = this.game.canvas;
-    const rect = canvas.getBoundingClientRect();
-    const event = pointer.event as PointerEvent | undefined;
-    const logicalWidth = this.scale.gameSize.width || W;
-    const logicalHeight = this.scale.gameSize.height || H;
-    const localX = event && rect.width ? (event.clientX - rect.left) * logicalWidth / rect.width : pointer.x;
-    const localY = event && rect.height ? (event.clientY - rect.top) * logicalHeight / rect.height : pointer.y;
-    const pt = this.cameras.main.getWorldPoint(localX, localY);
+    const pt = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
     return { x: pt.x, y: pt.y };
   }
-  zoomBy(amount: number) { this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom + amount, 0.8, 2.4)); }
+  panFrom: { x: number; y: number; sx: number; sy: number } | null = null;
+  zoomBy(amount: number) { this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom + amount, 1, 2.4)); }
   resetZoom() { this.cameras.main.setZoom(1); this.cameras.main.centerOn(W / 2, H / 2); }
   selectPlane(id: string) {
     selectedId = id; planes.forEach(p => p.selected = p.id === id);
@@ -406,6 +450,7 @@ class TowerScene extends Phaser.Scene {
       else message(hit.callsign + ' is on an automatic sequence and cannot be re-routed.');
       return;
     }
+    this.panFrom = { x: pointer.x, y: pointer.y, sx: this.cameras.main.scrollX, sy: this.cameras.main.scrollY };
     // A route gesture must begin on an aircraft. Starting on empty terrain
     // must never create a path from an unrelated map point to the selected plane.
   }
@@ -417,7 +462,7 @@ class TowerScene extends Phaser.Scene {
         y: (this.input.pointer1.y + this.input.pointer2.y) / 2
       };
       if (this.pinchDistance > 0) {
-        const zoom = Phaser.Math.Clamp(this.pinchZoom * distance / this.pinchDistance, 0.8, 2.4);
+        const zoom = Phaser.Math.Clamp(this.pinchZoom * distance / this.pinchDistance, 1, 2.4);
         this.cameras.main.setZoom(zoom);
         if (this.pinchStartMidpoint && this.pinchStartScroll) {
           const dx = midpoint.x - this.pinchStartMidpoint.x;
@@ -431,6 +476,11 @@ class TowerScene extends Phaser.Scene {
       this.drawing = null; this.drawingPlaneId = null; this.pressedPlane = null; this.drawingOffset = { x: 0, y: 0 }; return;
     }
     if (!pointer.isDown) return;
+    if (this.panFrom && !this.pressedPlane && !this.drawing) {
+      const cam = this.cameras.main;
+      cam.setScroll(this.panFrom.sx - (pointer.x - this.panFrom.x) / cam.zoom, this.panFrom.sy - (pointer.y - this.panFrom.y) / cam.zoom);
+      return;
+    }
     const world = this.worldPoint(pointer);
     const x = Phaser.Math.Clamp(world.x + this.drawingOffset.x, 20, W - 20);
     const y = Phaser.Math.Clamp(world.y + this.drawingOffset.y, 20, H - 20);
@@ -457,6 +507,7 @@ class TowerScene extends Phaser.Scene {
     this.draw();
   }
   pointerUp(pointer: Phaser.Input.Pointer) {
+    this.panFrom = null;
     if (this.pinchDistance > 0) {
       this.pinchDistance = 0; this.pinchStartMidpoint = null; this.pinchStartScroll = null;
       this.drawing = null; this.pressedPlane = null; return;
@@ -871,6 +922,7 @@ const config: Phaser.Types.Core.GameConfig = {
   render: { antialias: true }, scene: [TowerScene]
 };
 new Phaser.Game(config);
+el('quickbar').addEventListener('pointerdown', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-q]'); if (b) { e.preventDefault(); command(b.dataset.q!); } });
 window.addEventListener('pointerdown', () => startAircraftAudio(), { once: true, passive: true });
 el('zoom-in').addEventListener('click', () => sceneRef.zoomBy(0.15));
 el('zoom-out').addEventListener('click', () => sceneRef.zoomBy(-0.15));
