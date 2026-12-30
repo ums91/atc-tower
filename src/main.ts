@@ -286,6 +286,15 @@ class TowerScene extends Phaser.Scene {
       g.fillStyle(0x1d3b26, .35); g.fillEllipse(x + 3, y + 4, 11, 7);
       g.fillStyle(rnd.pick([0x2e6b38, 0x3f8a45, 0x25593a, 0xb8632f]), 1); g.fillCircle(x, y, rnd.between(3, 6));
     }
+    // Layered Himalayan foothills on the horizon, with snow highlights.
+    g.fillStyle(0x365b4b, .72); g.fillTriangle(-20, 150, 105, 18, 245, 150); g.fillTriangle(130, 155, 310, 5, 485, 155); g.fillTriangle(390, 150, 565, 28, 730, 150); g.fillTriangle(650, 155, 820, 12, 1015, 155);
+    g.fillStyle(0xd9e5d5, .72); g.fillTriangle(76, 48, 105, 18, 137, 49); g.fillTriangle(270, 39, 310, 5, 350, 40); g.fillTriangle(535, 50, 565, 28, 595, 50); g.fillTriangle(785, 42, 820, 12, 854, 42);
+    // Orchard rows and field boundaries add texture beyond the airport perimeter.
+    g.lineStyle(1, 0x315c35, .48);
+    for (let row = 0; row < 9; row++) { const y = 365 + row * 25; g.beginPath(); g.moveTo(8, y); g.lineTo(320, y - 18); g.strokePath(); }
+    for (let row = 0; row < 7; row++) { const y = 175 + row * 30; g.beginPath(); g.moveTo(8, y); g.lineTo(300, y + 15); g.strokePath(); }
+    // Small reflective irrigation channels through the farmland.
+    g.lineStyle(2, 0x8ac6b0, .42); g.beginPath(); g.moveTo(35, 520); g.lineTo(130, 485); g.lineTo(205, 505); g.lineTo(300, 470); g.strokePath();
     for (let i = 0; i < 45; i++) {
       const x = rnd.pick([95, 250, 430, 965]) + rnd.between(-35, 35), y = rnd.pick([180, 300, 420]) + rnd.between(-25, 25); if (airfield(x, y)) continue;
       g.fillStyle(0xf1e6cf, 1); g.fillRect(x, y, 10, 7); g.fillStyle(rnd.pick([0xb5473a, 0x8a5a44, 0x4f6f8f]), 1); g.fillTriangle(x - 2, y, x + 5, y - 6, x + 12, y);
