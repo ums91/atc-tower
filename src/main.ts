@@ -316,7 +316,20 @@ class TowerScene extends Phaser.Scene {
     this.scale.on('resize', () => this.draw());
     this.draw();
   }
-  worldPoint(pointer: Phaser.Input.Pointer): Point { const pt = this.cameras.main.getWorldPoint(pointer.x, pointer.y); return { x: pt.x, y: pt.y }; }
+  worldPoint(pointer: Phaser.Input.Pointer): Point {
+    // Convert the browser's actual canvas coordinates into Phaser's logical
+    // game coordinates. Fullscreen and iOS viewport changes can leave
+    // Pointer.x/y scaled against the previous canvas dimensions.
+    const canvas = this.game.canvas;
+    const rect = canvas.getBoundingClientRect();
+    const event = pointer.event as PointerEvent | undefined;
+    const logicalWidth = this.scale.gameSize.width || W;
+    const logicalHeight = this.scale.gameSize.height || H;
+    const localX = event && rect.width ? (event.clientX - rect.left) * logicalWidth / rect.width : pointer.x;
+    const localY = event && rect.height ? (event.clientY - rect.top) * logicalHeight / rect.height : pointer.y;
+    const pt = this.cameras.main.getWorldPoint(localX, localY);
+    return { x: pt.x, y: pt.y };
+  }
   zoomBy(amount: number) { this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom + amount, 0.8, 2.4)); }
   resetZoom() { this.cameras.main.setZoom(1); this.cameras.main.centerOn(W / 2, H / 2); }
   selectPlane(id: string) {
@@ -370,8 +383,10 @@ class TowerScene extends Phaser.Scene {
     // selection reliable across zoom levels and responsive canvas scaling.
     const canvas = this.game.canvas;
     const rect = canvas.getBoundingClientRect();
-    const scaleX = rect.width > 0 && canvas.width > 0 ? rect.width / canvas.width : 1;
-    const scaleY = rect.height > 0 && canvas.height > 0 ? rect.height / canvas.height : scaleX;
+    const logicalWidth = this.scale.gameSize.width || W;
+    const logicalHeight = this.scale.gameSize.height || H;
+    const scaleX = rect.width > 0 ? rect.width / logicalWidth : 1;
+    const scaleY = rect.height > 0 ? rect.height / logicalHeight : scaleX;
     const isTouch = pointer.wasTouch || (pointer.event as PointerEvent | undefined)?.pointerType === 'touch';
     const targetPixels = isTouch ? 58 : 40;
     const radiusX = targetPixels / Math.max(0.2, scaleX * this.cameras.main.zoom);
