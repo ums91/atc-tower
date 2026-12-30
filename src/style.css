@@ -111,3 +111,19 @@ body{background:linear-gradient(180deg,#243d2a 0,#14251b 70%)}
  .game-panel:fullscreen .game-toolbar,.game-panel.immersive .game-toolbar{flex-wrap:wrap}
  .game-panel:fullscreen .orientation-hint,.game-panel.immersive .orientation-hint{flex-basis:100%;text-align:center;padding:2px 0}
 }
+
+
+/* Map-first mobile game layout: airport occupies the primary screen area. */
+.layout{display:flex;flex-direction:column;gap:12px;padding:14px 0}
+.game-panel{width:100%;}
+#game-container{aspect-ratio:16/9;min-height:390px;max-height: min(72vh,760px)}
+.side-panel{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:start}
+.side-panel .card{min-width:0;padding:12px}
+.side-panel .instructions{grid-column:span 2}
+.side-panel .selected-card{grid-column:span 2}
+.side-panel .traffic-row{padding:7px;gap:7px}
+.side-panel .score-grid{margin-top:12px}
+.side-panel .score-grid strong{font-size:22px}
+@media(max-width:900px){.layout{display:flex;flex-direction:column}.side-panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#game-container{aspect-ratio:16/10;min-height:350px;max-height:68vh}.side-panel .instructions,.side-panel .selected-card{grid-column:auto}}
+@media(max-width:560px){#app{padding:0 5px}.layout{padding:5px 0;gap:7px}#game-container{aspect-ratio:4/3;min-height:360px;max-height:70vh}.panel-heading{padding:8px 10px}.map-legend{padding:7px 9px}.side-panel{grid-template-columns:1fr 1fr;gap:7px}.side-panel .card{padding:9px}.side-panel .card-title{font-size:8px}.side-panel .score-grid strong{font-size:19px}.side-panel .instructions p{min-height:0;margin:8px 0}.side-panel .button-row{gap:5px}.side-panel .secondary-btn{font-size:8px;padding:9px 4px}}
+@media(max-width:560px) and (orientation:landscape){#game-container{aspect-ratio:auto;height:calc(100dvh - 165px);min-height:250px;max-height:none}.side-panel{grid-template-columns:repeat(4,minmax(0,1fr))}.side-panel .instructions,.side-panel .selected-card{grid-column:auto}}
